@@ -173,6 +173,8 @@ data class ActivitySessionEntity(
     val name: String? = null,
     val notes: String? = null,
     val createdAtUtcMs: Long,
+    /** Distance the user typed in (the band has no GPS), in metres; written into the TCX for Strava. */
+    val distanceMeters: Double? = null,
 )
 
 /** A detected sleep period. Always an estimate: produced by a named method with a confidence. */

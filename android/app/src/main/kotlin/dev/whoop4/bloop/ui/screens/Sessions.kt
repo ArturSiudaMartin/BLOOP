@@ -84,6 +84,8 @@ import dev.whoop4.bloop.ui.theme.BloopColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -237,7 +239,7 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
                 app.band.startLive()
                 app.settings.sessionStartedLive = true
             }
-            onOpen(id)
+            withContext(Dispatchers.Main) { onOpen(id) }   // navigation must run on the main thread
         }
     }
     if (addingPast) PastSessionDialog(recent, onDismiss = { addingPast = false }) { type, name, from, to ->
@@ -249,7 +251,7 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
                 name = name, createdAtUtcMs = System.currentTimeMillis(),
             ))
             app.recomputeFrom(from)
-            onOpen(id)
+            withContext(Dispatchers.Main) { onOpen(id) }   // navigation must run on the main thread
         }
     }
 }
@@ -272,6 +274,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     }.collectAsState(initial = null)
     val stravaAthlete by app.strava.athlete.collectAsState()
     var renaming by remember { mutableStateOf(false) }
+    var editingDistance by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var changingType by remember { mutableStateOf(false) }
     var editingTimes by remember { mutableStateOf(false) }
@@ -338,6 +341,13 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
             StatTile("Max", stats?.max?.toString(), Modifier.weight(1f))
             StatTile("Min", stats?.min?.toString(), Modifier.weight(1f))
             StatTile("Strain", activityStrain?.let { "%.1f".format(it) }, Modifier.weight(1.3f), unit = "")
+        }
+        a.distanceMeters?.let { m ->
+            val end = a.endUtcMs ?: System.currentTimeMillis()
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                StatTile("Distance", "%.2f".format(m / 1000), Modifier.weight(1f), unit = " KM")
+                StatTile("Pace", pace(end - a.startUtcMs, m), Modifier.weight(1f), unit = " /KM")
+            }
         }
         if (type.muscular && strainResult != null) Text(
             if (strainResult.muscularMinutes > 0) "Strain includes muscular load from wrist motion: %.0f %% of the total (%.0f min with motion data).".format(
@@ -421,6 +431,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
         SecondaryButton(if (running) "Change start time" else "Change start / end time", Modifier.fillMaxWidth()) { editingTimes = true }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton("Rename", Modifier.weight(1f)) { renaming = true }
+            SecondaryButton(if (a.distanceMeters == null) "Add distance" else "Distance", Modifier.weight(1f)) { editingDistance = true }
             SecondaryButton("Delete", Modifier.weight(1f)) { deleting = true }
         }
         Text("Only the activity's times are saved; its heart rate comes from your synced band data, so it fills in after a sync.",
@@ -441,6 +452,10 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     if (renaming) NameDialog("Rename", "Save", initial = a.name.orEmpty(), placeholder = type.label, onDismiss = { renaming = false }) { name ->
         renaming = false
         app.scope.launch { app.db.activities().update(a.copy(name = name)) }
+    }
+    if (editingDistance) DistanceDialog(a.distanceMeters, uploaded = stravaId != null, onDismiss = { editingDistance = false }) { m ->
+        editingDistance = false
+        app.scope.launch { app.db.activities().update(a.copy(distanceMeters = m)) }
     }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
@@ -677,6 +692,38 @@ private fun NameDialog(title: String, confirm: String, initial: String, placehol
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.fillMaxWidth())
         },
         confirmButton = { TextButton({ onConfirm(text.trim().ifEmpty { null }) }) { Text(confirm) } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        containerColor = BloopColors.Surface,
+    )
+}
+
+/** Time per km as m:ss (or h:mm:ss), from the session's duration and distance. */
+private fun pace(durationMs: Long, meters: Double): String {
+    if (meters <= 0) return "—"
+    val s = Math.round(durationMs / 1000.0 / (meters / 1000))
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Distance in km (the band has no GPS). Empty clears it. */
+@Composable
+private fun DistanceDialog(initialMeters: Double?, uploaded: Boolean, onDismiss: () -> Unit, onConfirm: (Double?) -> Unit) {
+    var text by remember { mutableStateOf(initialMeters?.let { "%.2f".format(java.util.Locale.ROOT, it / 1000).trimEnd('0').trimEnd('.') }.orEmpty()) }
+    val km = text.replace(',', '.').toDoubleOrNull()
+    val valid = text.isBlank() || (km != null && km > 0 && km < 1000)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Distance") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { t -> text = t.filter { it.isDigit() || it == '.' || it == ',' }.take(7) }, label = { Text("Kilometres") },
+                    placeholder = { Text("e.g. 5.2") }, singleLine = true, isError = !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                Text("Sent to Strava with the activity file. Leave empty to remove it." +
+                    if (uploaded) " This activity is already on Strava: change the distance there too (Strava doesn't let apps edit it)." else "",
+                    color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton({ onConfirm(if (text.isBlank()) null else km!! * 1000) }, enabled = valid) { Text("Save") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
         containerColor = BloopColors.Surface,
     )

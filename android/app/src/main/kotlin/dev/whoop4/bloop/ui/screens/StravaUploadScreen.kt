@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -70,6 +71,7 @@ fun StravaUploadScreen(id: Long, onDone: () -> Unit) {
     var progress by remember { mutableStateOf(0) }
     var note by remember { mutableStateOf<String?>(null) }
     var web by remember { mutableStateOf<WebView?>(null) }
+    var thirdPartyBlocked by remember { mutableStateOf<String?>(null) }
     val title = a.name ?: type.label
     val sport = type.strava.replace(Regex("(?<=[a-z])(?=[A-Z])"), " ")
 
@@ -84,6 +86,23 @@ fun StravaUploadScreen(id: Long, onDone: () -> Unit) {
                 CopyChip("Sport: $sport", sport, ctx, Modifier.weight(1f))
             }
             note?.let { Text(it, color = BloopColors.Recovery, style = MaterialTheme.typography.bodyMedium) }
+            thirdPartyBlocked?.let { who ->
+                Column(
+                    Modifier.fillMaxWidth().background(BloopColors.SurfaceHigh, RoundedCornerShape(12.dp)).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("$who sign-in doesn't work inside apps", style = MaterialTheme.typography.titleMedium)
+                    Text("$who blocks signing in from pages shown inside other apps. Log in to Strava here with your email " +
+                        "instead, or go back and tap \"Use the browser instead\" to upload from Chrome.",
+                        color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text("OK", color = BloopColors.OnSurface, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.clickable { thirdPartyBlocked = null }.padding(vertical = 4.dp))
+                        Text("Go back", color = BloopColors.Muted, style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.clickable { onDone() }.padding(vertical = 4.dp))
+                    }
+                }
+            }
             if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth(),
                 color = Color(0xFFFC5200), trackColor = BloopColors.SurfaceHigh)
         }
@@ -104,6 +123,14 @@ fun StravaUploadScreen(id: Long, onDone: () -> Unit) {
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
+                        // Google (and Apple / Facebook) refuse OAuth in an embedded WebView and show "Couldn't sign
+                        // you in". Stop before that page and explain instead of leaving the user on a dead end.
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val who = thirdPartySignIn(request.url) ?: return false
+                            thirdPartyBlocked = who
+                            app.log.i("strava: blocked $who sign-in in the in-app page")
+                            return true
+                        }
                         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                             // After Save & View Strava opens /activities/<id>: remember it for this session.
                             ACTIVITY.find(url)?.groupValues?.get(1)?.toLongOrNull()?.let { sid ->
@@ -144,6 +171,17 @@ private fun CopyChip(label: String, value: String, ctx: Context, modifier: Modif
             ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, value)); copied = true
         }.padding(horizontal = 10.dp, vertical = 8.dp),
     )
+}
+
+/** The provider's name when [u] is a third-party sign-in page that refuses embedded WebViews, else null. */
+private fun thirdPartySignIn(u: Uri): String? {
+    val host = u.host?.lowercase() ?: return null
+    return when {
+        host == "accounts.google.com" || (host.endsWith(".google.com") && u.path.orEmpty().contains("oauth")) -> "Google"
+        host == "appleid.apple.com" -> "Apple"
+        (host == "facebook.com" || host.endsWith(".facebook.com")) && u.path.orEmpty().contains("oauth") -> "Facebook"
+        else -> null
+    }
 }
 
 private const val UPLOAD_URL = "https://www.strava.com/upload/select"

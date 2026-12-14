@@ -17,7 +17,10 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-/** A session as a Garmin TCX file: one lap, one trackpoint per second with heart rate (no GPS or distance). */
+/**
+ * A session as a Garmin TCX file: one lap, one trackpoint per second with heart rate (no GPS). A distance the user
+ * typed in goes on the lap and, spread evenly over time, on every trackpoint, which is where Strava reads it from.
+ */
 object Tcx {
     fun build(session: ActivitySessionEntity, hr: List<HrPoint>, type: ActivityType): String {
         val start = Instant.ofEpochMilli(session.startUtcMs).truncatedTo(ChronoUnit.SECONDS)
@@ -29,16 +32,25 @@ object Tcx {
             append("""<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">""").append('\n')
             append("""<Activities><Activity Sport="$sport"><Id>$start</Id>""").append('\n')
             append("""<Lap StartTime="$start"><TotalTimeSeconds>${(end - session.startUtcMs) / 1000}</TotalTimeSeconds>""")
-            append("<DistanceMeters>0</DistanceMeters><Calories>0</Calories>")
+            val total = session.distanceMeters ?: 0.0
+            val durMs = (end - session.startUtcMs).coerceAtLeast(1)
+            fun distAt(ms: Long) = "%.1f".format(java.util.Locale.ROOT, total * ((ms - session.startUtcMs).toDouble() / durMs).coerceIn(0.0, 1.0))
+            append("<DistanceMeters>${"%.1f".format(java.util.Locale.ROOT, total)}</DistanceMeters><Calories>0</Calories>")
             if (perSecond.isNotEmpty()) {
                 append("<AverageHeartRateBpm><Value>${perSecond.map { it.hr }.average().toInt()}</Value></AverageHeartRateBpm>")
                 append("<MaximumHeartRateBpm><Value>${perSecond.maxOf { it.hr }}</Value></MaximumHeartRateBpm>")
             }
             append("<Intensity>Active</Intensity><TriggerMethod>Manual</TriggerMethod><Track>\n")
+            val withDistance = session.distanceMeters != null
+            if (withDistance && perSecond.firstOrNull()?.let { it.tsMs / 1000 > session.startUtcMs / 1000 } != false)
+                append("<Trackpoint><Time>$start</Time><DistanceMeters>0.0</DistanceMeters></Trackpoint>\n")
             for (p in perSecond) {
                 append("<Trackpoint><Time>${Instant.ofEpochMilli(p.tsMs).truncatedTo(ChronoUnit.SECONDS)}</Time>")
+                if (withDistance) append("<DistanceMeters>${distAt(p.tsMs)}</DistanceMeters>")
                 append("<HeartRateBpm><Value>${p.hr}</Value></HeartRateBpm></Trackpoint>\n")
             }
+            if (withDistance && perSecond.lastOrNull()?.let { it.tsMs / 1000 < end / 1000 } != false)
+                append("<Trackpoint><Time>${Instant.ofEpochMilli(end).truncatedTo(ChronoUnit.SECONDS)}</Time><DistanceMeters>${distAt(end)}</DistanceMeters></Trackpoint>\n")
             append("</Track></Lap>")
             session.name?.let { append("<Notes>${it.replace("&", "&amp;").replace("<", "&lt;")}</Notes>") }
             append("</Activity></Activities></TrainingCenterDatabase>\n")

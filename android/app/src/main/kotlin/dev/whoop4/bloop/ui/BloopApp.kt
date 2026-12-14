@@ -1,6 +1,10 @@
 package dev.whoop4.bloop.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -14,6 +18,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -49,14 +54,30 @@ fun BloopApp() {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: Dest.Home.route
 
+    fun openTab(d: Dest) {
+        // Close the Device screen first: otherwise it is saved as part of the tab's state and
+        // restoreState brings it straight back (the screen "wouldn't close").
+        if (route == DEVICE_ROUTE) nav.popBackStack(DEVICE_ROUTE, inclusive = true)
+        if (nav.currentBackStackEntry?.destination?.route == STRAVA_ROUTE) nav.popBackStack(STRAVA_ROUTE, inclusive = true)
+        if (nav.currentBackStackEntry?.destination?.route == SESSION_ROUTE) nav.popBackStack(SESSION_ROUTE, inclusive = true)
+        nav.navigate(d.route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(BloopColors.PageBrush)) {
     Scaffold(
-        containerColor = BloopColors.Background,
+        containerColor = Color.Transparent,
+        contentColor = BloopColors.OnSurface,   // a transparent container gives no default text colour
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        if (route == DEVICE_ROUTE) "Device" else if (route == SESSION_ROUTE) "Session" else if (route == STRAVA_ROUTE) "Strava" else Dest.entries.firstOrNull { it.route == route }?.label ?: "Bloop",
-                        style = MaterialTheme.typography.headlineMedium,
+                        (if (route == DEVICE_ROUTE) "Device" else if (route == SESSION_ROUTE) "Session" else if (route == STRAVA_ROUTE) "Strava"
+                            else if (route == Dest.Home.route) "Today" else Dest.entries.firstOrNull { it.route == route }?.label ?: "Bloop").uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
                     )
                 },
                 navigationIcon = {
@@ -68,33 +89,22 @@ fun BloopApp() {
                         Icon(BloopIcons.Settings, contentDescription = "Device settings")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BloopColors.Background),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = BloopColors.Surface) {
+            NavigationBar(containerColor = BloopColors.Background, tonalElevation = 0.dp) {
                 Dest.entries.forEach { d ->
                     NavigationBarItem(
                         selected = route == d.route || (route == SESSION_ROUTE && d == Dest.Live) ||
                             (route == DEVICE_ROUTE && nav.previousBackStackEntry?.destination?.route == d.route),
-                        onClick = {
-                            // Close the Device screen first: otherwise it is saved as part of the tab's state and
-                            // restoreState brings it straight back (the screen "wouldn't close").
-                            if (route == DEVICE_ROUTE) nav.popBackStack(DEVICE_ROUTE, inclusive = true)
-                            if (nav.currentBackStackEntry?.destination?.route == STRAVA_ROUTE) nav.popBackStack(STRAVA_ROUTE, inclusive = true)
-                            if (nav.currentBackStackEntry?.destination?.route == SESSION_ROUTE) nav.popBackStack(SESSION_ROUTE, inclusive = true)
-                            nav.navigate(d.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { openTab(d) },
                         icon = { Icon(d.icon, contentDescription = d.label) },
-                        label = { Text(d.label) },
+                        label = { Text(d.label.uppercase(), style = MaterialTheme.typography.labelSmall) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = BloopColors.OnSurface,
                             selectedTextColor = BloopColors.OnSurface,
-                            indicatorColor = BloopColors.SurfaceHigh,
+                            indicatorColor = Color.Transparent,
                             unselectedIconColor = BloopColors.Muted,
                             unselectedTextColor = BloopColors.Muted,
                         ),
@@ -104,7 +114,7 @@ fun BloopApp() {
         },
     ) { padding ->
         NavHost(nav, startDestination = Dest.Home.route, modifier = Modifier.padding(padding)) {
-            composable(Dest.Home.route) { HomeScreen(onOpenSession = { id -> nav.navigate("session/$id") { launchSingleTop = true } }) }
+            composable(Dest.Home.route) { HomeScreen(onOpenSession = { id -> nav.navigate("session/$id") { launchSingleTop = true } }, onOpenTab = ::openTab) }
             composable(Dest.Recovery.route) { RecoveryScreen() }
             composable(Dest.Sleep.route) { SleepScreen() }
             composable(Dest.Strain.route) { StrainScreen() }
@@ -119,5 +129,6 @@ fun BloopApp() {
             }
             composable(DEVICE_ROUTE) { DeviceScreen() }
         }
+    }
     }
 }

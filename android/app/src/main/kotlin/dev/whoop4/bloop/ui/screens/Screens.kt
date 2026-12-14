@@ -54,6 +54,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
 import dev.whoop4.bloop.analytics.Recovery as RecoveryModel
 import dev.whoop4.bloop.analytics.HrPoint
 import dev.whoop4.bloop.analytics.SleepConsistency
@@ -93,35 +95,85 @@ private fun nightsWithBaseline(days: List<Pair<LocalDate, Map<String, MetricValu
     days.count { it.second.containsKey(MetricKeys.HRV_LN_RMSSD) && it.second.containsKey(MetricKeys.RHR) }
 
 @Composable
-fun HomeScreen(onOpenSession: (Long) -> Unit = {}) {
+fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.ui.Dest) -> Unit = {}) {
     val days = rememberDays()
     val today = days.firstOrNull()?.takeIf { it.first == LocalDate.now() }?.second.orEmpty()
+    val baseline = days.filter { it.first < LocalDate.now() }.take(RecoveryModel.BASELINE_DAYS)
     HomePopups(onOpenSession)
     Page {
         UpdateCard(onlyWhenAvailable = true)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            RingTile("Recovery", recoveryColor(today[MetricKeys.RECOVERY]?.value), today[MetricKeys.RECOVERY]?.let { it.value / 100 }, today[MetricKeys.RECOVERY]?.let { "%.0f%%".format(it.value) }, Modifier.weight(1f))
-            RingTile("Strain", BloopColors.Caution, today[MetricKeys.STRAIN]?.let { it.value / 21 }, today[MetricKeys.STRAIN]?.let { "%.1f".format(it.value) }, Modifier.weight(1f))
-            RingTile("Sleep", BloopColors.Sleep, today[MetricKeys.SLEEP_PERFORMANCE]?.value, today[MetricKeys.SLEEP_PERFORMANCE]?.let { "%.0f%%".format(it.value * 100) }, Modifier.weight(1f))
+        val rec = today[MetricKeys.RECOVERY]?.value
+        val sleep = today[MetricKeys.SLEEP_PERFORMANCE]?.value
+        val strain = today[MetricKeys.STRAIN]?.value
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Dial("Sleep", BloopColors.Sleep, sleep, sleep?.let { "%.0f".format(it * 100) }, "%") { onOpenTab(dev.whoop4.bloop.ui.Dest.Sleep) }
+            Dial("Recovery", recoveryColor(rec), rec?.let { it / 100 }, rec?.let { "%.0f".format(it) }, "%") { onOpenTab(dev.whoop4.bloop.ui.Dest.Recovery) }
+            Dial("Strain", BloopColors.Exertion, strain?.let { it / 21 }, strain?.let { "%.1f".format(it) }, null) { onOpenTab(dev.whoop4.bloop.ui.Dest.Strain) }
+        }
+        if (rec != null) AccentCard(recoveryColor(rec)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                SectionLabel("Daily outlook")
+                Text(recoveryMeaning(rec), style = MaterialTheme.typography.bodyMedium)
+            }
         }
         if (days.isEmpty()) {
             InfoCard("No data yet", "Sync your band on the Device screen (sliders icon, top right). Sleep, HRV and resting heart rate appear after a synced night; recovery after ${RecoveryModel.MIN_NIGHTS} nights.")
         } else {
+            if (rec == null) CalibratingNote(nightsWithBaseline(days))
+            SectionLabel("Key statistics", Modifier.padding(top = 4.dp))
             CardBox(Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Last night", style = MaterialTheme.typography.titleMedium)
-                    MetricRow("Asleep", today[MetricKeys.SLEEP_ASLEEP_MS]) { fmtDuration(it) }
-                    MetricRow("HRV (RMSSD)", today[MetricKeys.HRV_RMSSD]) { "%.0f ms".format(it) }
-                    MetricRow("Resting heart rate", today[MetricKeys.RHR]) { "%.0f bpm".format(it) }
-                    MetricRow("Average heart rate today", today[MetricKeys.HR_AVG]) { "%.0f bpm".format(it) }
+                Column {
+                    KeyStat("HRV", today[MetricKeys.HRV_RMSSD]?.value, baseline.mapNotNull { it.second[MetricKeys.HRV_RMSSD]?.value }, higherIsBetter = true) { "%.0f".format(it) to "ms" }
+                    KeyStatDivider()
+                    KeyStat("Resting heart rate", today[MetricKeys.RHR]?.value, baseline.mapNotNull { it.second[MetricKeys.RHR]?.value }, higherIsBetter = false) { "%.0f".format(it) to "bpm" }
+                    KeyStatDivider()
+                    KeyStat("Hours of sleep", today[MetricKeys.SLEEP_ASLEEP_MS]?.value, baseline.mapNotNull { it.second[MetricKeys.SLEEP_ASLEEP_MS]?.value }, higherIsBetter = true) { fmtDuration(it) to "" }
+                    KeyStatDivider()
+                    KeyStat("Sleep performance", sleep, baseline.mapNotNull { it.second[MetricKeys.SLEEP_PERFORMANCE]?.value }, higherIsBetter = true) { "%.0f".format(it * 100) to "%" }
+                    KeyStatDivider()
+                    KeyStat("Day strain", strain, baseline.mapNotNull { it.second[MetricKeys.STRAIN]?.value }, higherIsBetter = null) { "%.1f".format(it) to "" }
+                    KeyStatDivider()
+                    KeyStat("Average heart rate", today[MetricKeys.HR_AVG]?.value, baseline.mapNotNull { it.second[MetricKeys.HR_AVG]?.value }, higherIsBetter = null) { "%.0f".format(it) to "bpm" }
                 }
             }
-            if (today[MetricKeys.RECOVERY] == null) CalibratingNote(nightsWithBaseline(days))
+            Text("Arrows compare today with your ${RecoveryModel.BASELINE_DAYS}-day average.", color = BloopColors.Muted,
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp))
         }
         InfoCard("About these numbers", "Measured: heart rate and RR from the band. Derived: fixed formulas on that data (HRV, resting HR). " +
             "Estimate: inferred by Bloop's models (sleep, strain, recovery). Strain uses Bloop's own 0–21 scale.")
     }
 }
+
+/** One row of the Home key-statistics list: caps label, today's value, and an arrow against the baseline average. */
+@Composable
+private fun KeyStat(label: String, value: Double?, baseline: List<Double>, higherIsBetter: Boolean?, fmt: (Double) -> Pair<String, String>) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.OnSurface)
+            Text(if (baseline.isEmpty()) "no baseline yet" else "avg " + fmt(baseline.average()).let { (v, u) -> if (u.isEmpty()) v else "$v $u" },
+                style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+        }
+        if (value != null && baseline.isNotEmpty()) {
+            val avg = baseline.average()
+            val diff = if (avg == 0.0) 0.0 else (value - avg) / kotlin.math.abs(avg)
+            if (kotlin.math.abs(diff) >= 0.03) {
+                val up = diff > 0
+                val c = when (higherIsBetter) { null -> BloopColors.Muted; up -> BloopColors.Recovery; else -> BloopColors.Strain }
+                Text(if (up) "▲" else "▼", color = c, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(end = 8.dp))
+            }
+        }
+        if (value == null) Text("—", color = BloopColors.Muted, style = MaterialTheme.typography.headlineMedium)
+        else {
+            val (v, unit) = fmt(value)
+            Text(v, style = MaterialTheme.typography.headlineMedium)
+            if (unit.isNotEmpty()) Text(" " + unit.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted,
+                modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun KeyStatDivider() = Box(Modifier.fillMaxWidth().height(1.dp).background(BloopColors.Outline))
 
 @Composable
 fun RecoveryScreen() {
@@ -134,8 +186,7 @@ fun RecoveryScreen() {
         pick.Banner()
         val rec = today[MetricKeys.RECOVERY]?.value
         BigRing("Recovery", recoveryColor(rec), rec?.let { it / 100 }, rec?.let { "%.0f%%".format(it) })
-        rec?.let { Text(recoveryMeaning(it), color = recoveryColor(it), style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) }
+        rec?.let { AccentCard(recoveryColor(it)) { Text(recoveryMeaning(it), style = MaterialTheme.typography.bodyMedium) } }
         if (today[MetricKeys.RECOVERY] == null && pick.isToday) CalibratingNote(nightsWithBaseline(days))
         CardBox(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -204,7 +255,7 @@ fun StrainScreen() {
     val custom = app.settings.zoneBounds
     Page(pick.scroll) {
         pick.Banner(dayLabel = true)
-        BigRing("Strain", BloopColors.Caution, today[MetricKeys.STRAIN]?.let { it.value / 21 }, today[MetricKeys.STRAIN]?.let { "%.1f".format(it.value) })
+        BigRing("Strain", BloopColors.Exertion, today[MetricKeys.STRAIN]?.let { it.value / 21 }, today[MetricKeys.STRAIN]?.let { "%.1f".format(it.value) })
         if (today[MetricKeys.STRAIN] == null) Text(
             "Strain needs a resting heart rate (one synced night) and either your age (Device screen → Profile) or 3 days of data.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium,
@@ -250,7 +301,7 @@ fun StrainScreen() {
                 if (pick.isToday) SecondaryButton("Recalculate today", Modifier.fillMaxWidth()) { app.recomputeToday() }
             }
         }
-        History("Strain, last 14 days", days.take(14), MetricKeys.STRAIN, BloopColors.Caution, 21.0,
+        History("Strain, last 14 days", days.take(14), MetricKeys.STRAIN, BloopColors.Exertion, 21.0,
             selected = pick.picked, onPick = pick::open) { "%.1f".format(it) }
         InfoCard("How strain works", "Every second of the day is weighted by how hard your heart works: heart-rate reserve, " +
             "(HR − resting) / (max − resting), with Banister's TRIMP weighting, so a minute near max counts about 7× a brisk walk and " +
@@ -510,7 +561,10 @@ internal fun ZoneBar(label: String, range: String, minutes: Double?, top: Double
     Text(minutes?.let { fmtMinutes(it) } ?: "—", modifier = Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium)
 }
 
-/** One bar per day for [key]; days without a value are shown as an empty slot. */
+/**
+ * One vertical bar per day for [key], oldest on the left; days without a value are an empty slot. Tap a bar to open
+ * that day (when [onPick] is set). The dashed line is the average.
+ */
 @Composable
 private fun History(title: String, days: List<Pair<LocalDate, Map<String, MetricValueEntity>>>, key: String, color: Color, max: Double?,
                     colorOf: ((Double) -> Color)? = null, selected: LocalDate? = null, onPick: ((LocalDate) -> Unit)? = null,
@@ -518,26 +572,57 @@ private fun History(title: String, days: List<Pair<LocalDate, Map<String, Metric
     val vals = days.mapNotNull { it.second[key]?.value }
     if (vals.isEmpty()) return
     val top = max ?: (vals.max() * 1.1)
+    val avg = vals.average()
+    val zone = ZoneId.systemDefault()
+    val newest = LocalDate.now(zone)
+    val byDate = days.toMap()
+    val slots = (13 downTo 0).map { newest.minusDays(it.toLong()) }
+    var focused by remember(days) { mutableStateOf<LocalDate?>(null) }
+    val shown = focused ?: selected ?: slots.lastOrNull { byDate[it]?.get(key) != null }
     CardBox(Modifier.fillMaxWidth()) {
-        Dropdown(title, summary = "avg " + fmt(vals.average()), titleStyle = MaterialTheme.typography.titleMedium) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onPick != null) Text("Tap a day to open it.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
-                val d = DateTimeFormatter.ofPattern("EEE d")
-                days.forEach { (date, m) ->
-                    val v = m[key]?.value
-                    val rowMod = Modifier.fillMaxWidth()
-                        .then(if (date == selected) Modifier.background(BloopColors.SurfaceHigh, RoundedCornerShape(6.dp)) else Modifier)
-                        .then(if (onPick != null && v != null) Modifier.clickable { onPick(date) } else Modifier)
-                        .padding(vertical = 3.dp)
-                    Row(rowMod, verticalAlignment = Alignment.CenterVertically) {
-                        Text(date.format(d), color = BloopColors.Muted, modifier = Modifier.width(64.dp), style = MaterialTheme.typography.bodyMedium)
-                        Box(Modifier.weight(1f).height(8.dp).background(BloopColors.SurfaceHigh, RoundedCornerShape(4.dp))) {
-                            if (v != null) Box(Modifier.fillMaxWidth((v / top).toFloat().coerceIn(0.02f, 1f)).height(8.dp).background(colorOf?.invoke(v) ?: color, RoundedCornerShape(4.dp)))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f)) {
+                    SectionLabel(title)
+                    Text("avg " + fmt(avg), color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                val sv = shown?.let { byDate[it]?.get(key)?.value }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(sv?.let(fmt) ?: "—", style = MaterialTheme.typography.headlineMedium, color = sv?.let { colorOf?.invoke(it) ?: color } ?: BloopColors.Muted)
+                    shown?.let { Text(dayLabel(it).uppercase(), color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(120.dp)) {
+                Canvas(Modifier.matchParentSize()) {
+                    val y = (size.height * (1 - (avg / top).toFloat().coerceIn(0f, 1f)))
+                    drawLine(BloopColors.Muted.copy(alpha = 0.6f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx(),
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
+                }
+                Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
+                    slots.forEach { date ->
+                        val v = byDate[date]?.get(key)?.value
+                        val c = v?.let { colorOf?.invoke(it) ?: color } ?: BloopColors.SurfaceHigh
+                        val isShown = date == shown
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .clickable(enabled = v != null) { focused = date; onPick?.invoke(date) },
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            Box(Modifier.fillMaxWidth().fillMaxHeight(v?.let { (it / top).toFloat().coerceIn(0.03f, 1f) } ?: 0.03f)
+                                .background(if (v == null) c else c.copy(alpha = if (isShown || shown == null) 1f else 0.55f),
+                                    RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 1.dp, bottomEnd = 1.dp)))
                         }
-                        Text(v?.let(fmt) ?: "—", modifier = Modifier.width(72.dp), textAlign = TextAlign.End, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val f = DateTimeFormatter.ofPattern("EEEEE")
+                slots.forEach { d ->
+                    Text(d.format(f), modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall,
+                        color = if (d == shown) BloopColors.OnSurface else BloopColors.Muted)
+                }
+            }
+            if (onPick != null) Text("Tap a bar to open that day.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -606,49 +691,75 @@ internal fun Page(scroll: ScrollState? = null, content: @Composable () -> Unit) 
 internal fun CardBox(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
         modifier
-            .background(BloopColors.Surface, RoundedCornerShape(20.dp))
-            .border(1.dp, BloopColors.Outline, RoundedCornerShape(20.dp))
+            .background(BloopColors.Surface.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
             .padding(16.dp),
     ) { content() }
 }
 
+/** A card with a coloured stripe on its left edge, for a short coaching message. */
+@Composable
+internal fun AccentCard(accent: Color, content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+        .background(BloopColors.Surface.copy(alpha = 0.92f), RoundedCornerShape(16.dp))) {
+        Box(Modifier.width(4.dp).fillMaxHeight().padding(vertical = 14.dp).background(accent, RoundedCornerShape(2.dp)))
+        Box(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 16.dp)) { content() }
+    }
+}
+
+/** Small spaced capitals above a section. */
+@Composable
+internal fun SectionLabel(text: String, modifier: Modifier = Modifier) =
+    Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted, modifier = modifier)
+
 @Composable
 internal fun InfoCard(title: String, body: String) = CardBox(Modifier.fillMaxWidth()) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        SectionLabel(title)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = BloopColors.Muted)
     }
 }
 
+/** A Home-screen dial: ring with the score inside and a caps label under it; tap to open that tab. */
 @Composable
-private fun RingTile(label: String, color: Color, fraction: Double?, text: String?, modifier: Modifier) = CardBox(modifier) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-        Ring(color, 76.dp, fraction, text)
+private fun Dial(label: String, color: Color, fraction: Double?, text: String?, unit: String?, onClick: () -> Unit) =
+    Column(horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(6.dp)) {
+        Ring(color, 100.dp, fraction, text, unit)
         Spacer(Modifier.height(8.dp))
-        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.OnSurface)
     }
-}
 
 @Composable
 private fun BigRing(label: String, color: Color, fraction: Double?, text: String?) =
-    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Ring(color, 200.dp, fraction, text)
-        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted,
-            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 70.dp))
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val unit = if (text?.endsWith("%") == true) "%" else null
+        Ring(color, 210.dp, fraction, text?.removeSuffix("%"), unit)
+        Spacer(Modifier.height(10.dp))
+        Text(label.uppercase(), style = MaterialTheme.typography.titleLarge, color = color.takeIf { fraction != null } ?: BloopColors.Muted,
+            textAlign = TextAlign.Center)
     }
 
-/** Ring filled to [fraction]; with no value it stays empty and shows "—". */
+/** Ring filled to [fraction] with a soft glow; with no value it stays empty and shows "—". */
 @Composable
-private fun Ring(color: Color, size: Dp, fraction: Double?, text: String?) = Box(contentAlignment = Alignment.Center) {
+private fun Ring(color: Color, size: Dp, fraction: Double?, text: String?, unit: String? = null) = Box(contentAlignment = Alignment.Center) {
     Canvas(Modifier.size(size)) {
-        val w = this.size.minDimension * 0.08f
-        val tl = Offset(w / 2, w / 2)
-        val sz = Size(this.size.width - w, this.size.height - w)
-        drawArc(color.copy(alpha = 0.18f), 0f, 360f, false, style = Stroke(w, cap = StrokeCap.Round), topLeft = tl, size = sz)
-        if (fraction != null) drawArc(color, -90f, 360f * fraction.toFloat().coerceIn(0f, 1f), false, style = Stroke(w, cap = StrokeCap.Round), topLeft = tl, size = sz)
+        val w = this.size.minDimension * 0.075f
+        val tl = Offset(w * 1.5f, w * 1.5f)
+        val sz = Size(this.size.width - 3 * w, this.size.height - 3 * w)
+        drawArc(Color.White.copy(alpha = 0.07f), 0f, 360f, false, style = Stroke(w), topLeft = tl, size = sz)
+        if (fraction != null) {
+            val sweep = 360f * fraction.toFloat().coerceIn(0f, 1f)
+            drawArc(color.copy(alpha = 0.18f), -90f, sweep, false, style = Stroke(w * 2.6f, cap = StrokeCap.Round), topLeft = tl, size = sz)
+            drawArc(color, -90f, sweep, false, style = Stroke(w, cap = StrokeCap.Round), topLeft = tl, size = sz)
+        }
     }
-    Text(text ?: "—", style = if (size > 100.dp) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium,
-        color = if (text == null) BloopColors.Muted else BloopColors.OnSurface)
+    val big = size > 120.dp
+    Row(verticalAlignment = Alignment.Top) {
+        Text(text ?: "—", style = if (big) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineMedium.copy(fontSize = 30.sp),
+            color = if (text == null) BloopColors.Muted else BloopColors.OnSurface)
+        if (text != null && unit != null) Text(unit, style = if (big) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.labelSmall,
+            color = BloopColors.OnSurface, modifier = Modifier.padding(top = if (big) 10.dp else 6.dp))
+    }
 }
 
 
