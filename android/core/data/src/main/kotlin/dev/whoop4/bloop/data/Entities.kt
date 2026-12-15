@@ -175,6 +175,10 @@ data class ActivitySessionEntity(
     val createdAtUtcMs: Long,
     /** Distance the user typed in (the band has no GPS), in metres; written into the TCX for Strava. */
     val distanceMeters: Double? = null,
+    /** Average power the user typed in, in watts (their own figure, e.g. without warm-up / cool-down). Bloop only, never sent to Strava. */
+    val powerWatts: Double? = null,
+    /** Average speed the user typed in (as a pace or km/h), in m/s. Bloop only, never sent to Strava. */
+    val speedMps: Double? = null,
 )
 
 /** A detected sleep period. Always an estimate: produced by a named method with a confidence. */

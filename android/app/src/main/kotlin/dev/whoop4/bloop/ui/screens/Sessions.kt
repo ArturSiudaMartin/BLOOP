@@ -286,6 +286,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     val stravaAthlete by app.strava.athlete.collectAsState()
     var renaming by remember { mutableStateOf(false) }
     var editingDistance by remember { mutableStateOf(false) }
+    var editingEffort by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var changingType by remember { mutableStateOf(false) }
     var editingTimes by remember { mutableStateOf(false) }
@@ -297,6 +298,8 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     var stravaId by remember(id, resumed) { mutableStateOf(app.settings.stravaActivity(id)) }
 
     val a = session ?: return Page { Text("Loading…", color = BloopColors.Muted) }
+    // Which of your own figures the effort tile shows: pace (or speed) or watts.
+    var showWatts by remember(a.id) { mutableStateOf(a.speedMps == null && a.powerWatts != null) }
     val type = Activities.of(a.type)
     val device = a.deviceAddress ?: address
     val running = a.endUtcMs == null
@@ -354,11 +357,24 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
             StatTile("Min", stats?.min?.toString(), Modifier.weight(1f))
             StatTile("Strain", activityStrain?.let { "%.1f".format(it) }, Modifier.weight(1.3f), unit = "")
         }
-        a.distanceMeters?.let { m ->
-            val end = a.endUtcMs ?: System.currentTimeMillis()
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatTile("Distance", "%.2f".format(m / 1000), Modifier.weight(1f), unit = " KM")
-                StatTile("Pace", pace(end - a.startUtcMs, m), Modifier.weight(1f), unit = " /KM")
+        // Distance, and your own pace / speed or watts (set under Effort: your figure, so warm-up and cool-down don't
+        // drag it down). Without a set pace, the pace comes from distance ÷ the whole session.
+        run {
+            val unit = type.paceUnit
+            val sessionEnd = a.endUtcMs ?: System.currentTimeMillis()
+            val derived = a.distanceMeters?.takeIf { it > 0 }?.let { it / ((sessionEnd - a.startUtcMs) / 1000.0).coerceAtLeast(1.0) }
+            val speed = a.speedMps ?: derived
+            val hasEffort = speed != null || a.powerWatts != null
+            if (a.distanceMeters != null || hasEffort) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    a.distanceMeters?.let { m -> StatTile("Distance", "%.2f".format(m / 1000), Modifier.weight(1f), unit = " KM") }
+                    if (hasEffort) {
+                        val label = if (showWatts) "Watts" else if (unit.isSplit) (if (a.speedMps != null) "Pace" else "Avg pace") else "Speed"
+                        StatTile(label, if (showWatts) a.powerWatts?.let { "%.0f".format(it) } else speed?.let(unit::format),
+                            Modifier.weight(1f).clickable { showWatts = !showWatts }, unit = if (showWatts) " W" else unit.suffix)
+                    }
+                }
+                if (hasEffort) EffortToggle(showWatts, if (unit.isSplit) "Pace" else "Speed") { showWatts = it }
             }
         }
         if (type.muscular && strainResult != null) Text(
@@ -444,6 +460,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
             ToolButton("Times", BloopIcons.Clock, Modifier.weight(1f)) { editingTimes = true }
             ToolButton("Name", BloopIcons.Edit, Modifier.weight(1f)) { renaming = true }
             ToolButton("Distance", BloopIcons.Ruler, Modifier.weight(1f)) { editingDistance = true }
+            ToolButton("Effort", BloopIcons.Bolt, Modifier.weight(1f)) { editingEffort = true }
             ToolButton("Delete", BloopIcons.Trash, Modifier.weight(1f), BloopColors.Strain) { deleting = true }
         }
         Text("Only the activity's times are saved; its heart rate comes from your synced band data, so it fills in after a sync.",
@@ -464,6 +481,11 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     if (renaming) NameDialog("Rename", "Save", initial = a.name.orEmpty(), placeholder = type.label, onDismiss = { renaming = false }) { name ->
         renaming = false
         app.scope.launch { app.db.activities().update(a.copy(name = name)) }
+    }
+    if (editingEffort) EffortDialog(type.paceUnit, a.powerWatts, a.speedMps, onDismiss = { editingEffort = false }) { w, v ->
+        editingEffort = false
+        if (w != null && v == null) showWatts = true else if (v != null && w == null) showWatts = false
+        app.scope.launch { app.db.activities().update(a.copy(powerWatts = w, speedMps = v)) }
     }
     if (editingDistance) DistanceDialog(a.distanceMeters, uploaded = stravaId != null, onDismiss = { editingDistance = false }) { m ->
         editingDistance = false
@@ -852,11 +874,72 @@ private fun NameDialog(title: String, confirm: String, initial: String, placehol
     )
 }
 
-/** Time per km as m:ss (or h:mm:ss), from the session's duration and distance. */
-private fun pace(durationMs: Long, meters: Double): String {
-    if (meters <= 0) return "—"
-    val s = Math.round(durationMs / 1000.0 / (meters / 1000))
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+/** Two-way switch under the effort tile: pace (or speed) | watts. */
+@Composable
+private fun EffortToggle(watts: Boolean, paceLabel: String, onChange: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.Surface.copy(alpha = 0.92f)).padding(4.dp),
+) {
+    for ((isW, label) in listOf(false to paceLabel, true to "Watts")) {
+        val on = watts == isW
+        Box(
+            Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if (on) BloopColors.SurfaceHigh else Color.Transparent)
+                .clickable { onChange(isW) }.padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = if (on) BloopColors.OnSurface else BloopColors.Muted) }
+    }
+}
+
+/**
+ * Your own average watts and pace (or speed) for the workout: what you set, e.g. from the machine or watch for the
+ * main set, so warm-up and cool-down don't count. Kept in Bloop only. Rowing pace is per 500 m, running and cycling
+ * per km, everything else is km/h. Either can be left empty.
+ */
+@Composable
+private fun EffortDialog(unit: dev.whoop4.bloop.app.PaceUnit, watts: Double?, speedMps: Double?, onDismiss: () -> Unit,
+                         onConfirm: (Double?, Double?) -> Unit) {
+    var editWatts by remember { mutableStateOf(speedMps == null && watts != null) }
+    var wText by remember { mutableStateOf(watts?.let { "%.0f".format(it) }.orEmpty()) }
+    val split = speedMps?.takeIf { unit.isSplit }?.let { Math.round(unit.meters / it) }
+    var minText by remember { mutableStateOf(split?.let { (it / 60).toString() }.orEmpty()) }
+    var secText by remember { mutableStateOf(split?.let { "%02d".format(it % 60) }.orEmpty()) }
+    var kmhText by remember { mutableStateOf(speedMps?.takeIf { !unit.isSplit }?.let { "%.1f".format(java.util.Locale.ROOT, it * 3.6) }.orEmpty()) }
+
+    val w = wText.toDoubleOrNull()
+    val wOk = wText.isBlank() || (w != null && w in 1.0..3000.0)
+    val newSpeed: Double? = if (unit.isSplit) {
+        if (minText.isBlank() && secText.isBlank()) null
+        else unit.fromSplitSeconds((minText.toIntOrNull() ?: 0) * 60.0 + (secText.toIntOrNull() ?: 0))
+    } else kmhText.replace(',', '.').toDoubleOrNull()?.let(unit::fromKmh)
+    val sOk = if (unit.isSplit) (minText.isBlank() && secText.isBlank()) || (newSpeed != null && (secText.toIntOrNull() ?: 0) < 60)
+              else kmhText.isBlank() || (newSpeed != null && newSpeed * 3.6 < 120)
+    val paceLabel = if (unit.isSplit) "Pace" else "Speed"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Effort") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EffortToggle(editWatts, paceLabel) { editWatts = it }
+                if (editWatts) OutlinedTextField(wText, { t -> wText = t.filter(Char::isDigit).take(4) }, label = { Text("Average watts") },
+                    singleLine = true, isError = !wOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                else if (unit.isSplit) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(minText, { t -> minText = t.filter(Char::isDigit).take(2) }, label = { Text("Min") }, singleLine = true,
+                        isError = !sOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    Text(":", style = MaterialTheme.typography.headlineMedium)
+                    OutlinedTextField(secText, { t -> secText = t.filter(Char::isDigit).take(2) }, label = { Text("Sec") }, singleLine = true,
+                        isError = !sOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    Text(unit.suffix.trim(), color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
+                }
+                else OutlinedTextField(kmhText, { t -> kmhText = t.filter { it.isDigit() || it == '.' || it == ',' }.take(5) }, label = { Text("Average km/h") },
+                    singleLine = true, isError = !sOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                Text("Your own average for the workout, so warm-up and cool-down don't count. Kept in Bloop only: it isn't sent to Strava. " +
+                    "Leave a box empty to remove it.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+        },
+        confirmButton = { TextButton({ onConfirm(w?.takeIf { wText.isNotBlank() }, newSpeed) }, enabled = wOk && sOk) { Text("Save") } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        containerColor = BloopColors.Surface,
+    )
 }
 
 /** Distance in km (the band has no GPS). Empty clears it. */

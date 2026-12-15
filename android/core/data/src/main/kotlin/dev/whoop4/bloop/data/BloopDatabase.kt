@@ -11,6 +11,7 @@ import androidx.room.RoomDatabase
  *  1 — Phase 2 preview: `device` only.
  *  2 — Phase 7: samples, RR, events, raw packets, sync runs, activities, sleep, daily summaries, metrics.
  *  3 — activity_session.distanceMeters (typed in by the user).
+ *  4 — activity_session.powerWatts, speedMps (typed in by the user, kept in Bloop only).
  * Every version bump needs a migration; destructive fallback is never enabled, so user data is never wiped.
  */
 @Database(
@@ -19,9 +20,9 @@ import androidx.room.RoomDatabase
         RawPacketEntity::class, SyncRunEntity::class, ActivitySessionEntity::class, SleepSessionEntity::class,
         SleepStageEntity::class, DailySummaryEntity::class, MetricValueEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class BloopDatabase : RoomDatabase() {
     abstract fun devices(): DeviceDao
