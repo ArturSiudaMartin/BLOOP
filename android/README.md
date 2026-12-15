@@ -130,6 +130,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **Rubber-band pull (0.7.19):** the Home pull resists more the further it goes, springs back with a slight bounce, and SYNC pops green with a haptic tick once letting go will sync.
 - **BLOOP (0.7.20):** the app is now called BLOOP, in capitals, on the launcher and everywhere the name is shown.
 - **New repo address (0.7.21):** updates and the Strava upload helper now come from the renamed ArturSiudaMartin/BLOOP repo (the helper's old GitHub Pages link stopped working after the rename).
+- **About (0.7.22):** Device settings ends with an About card: the app version and a bold note that BLOOP is independent, not affiliated with or endorsed by WHOOP, Inc.
 
 ### What Phase 8 contains (v0.3.0)
 

@@ -346,6 +346,9 @@ fun DeviceScreen() {
 
         // ---- debug log
         DebugLogCard(app)
+
+        // ---- about
+        AboutCard(app)
     }
 
     if (scanning) ScanDialog(app, onDismiss = { scanning = false })
@@ -594,3 +597,13 @@ private fun DobPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPi
 
 /** Starting values for custom zones: zone 2 = 140–154 bpm, 15 bpm per zone. */
 private val DEFAULT_ZONES = listOf(125, 140, 155, 170, 185)
+
+@Composable
+private fun AboutCard(app: BloopApplication) = CardBox(Modifier.fillMaxWidth()) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("About", style = MaterialTheme.typography.titleMedium)
+        Row2("Version", app.updater.currentVersion)
+        Text("BLOOP is an independent project, not affiliated with or endorsed by WHOOP, Inc. WHOOP is a trademark of WHOOP, Inc.",
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+    }
+}
