@@ -124,6 +124,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **Your own watts and pace (0.7.13):** activities get an Effort entry (powerWatts, speedMps; DB v4, AutoMigration 3→4) for the user's own averages, so warm-up and cool-down don't count; kept in Bloop only, never in the TCX. ActivityType.paceUnit: rowing per 500 m, running and all bike types per km, everything else km/h. The activity page shows Distance plus a Pace/Speed | Watts tile with a toggle; without a set pace it shows the average pace from distance in the type's unit.
 - **Tile label (0.7.14):** the activity page's first tile reads AVG BPM (AVERAGE BPM was cut off).
 - **New icon (0.7.15):** a green-to-blue ring around a heart whose pulse rises into an arrow, with a matching one-colour themed icon.
+- **Pull to sync (0.7.16):** pulling down at the top of Home runs Sync now (asks for Bluetooth permission or says to pair first when needed); the spinner stays until the sync ends.
 
 ### What Phase 8 contains (v0.3.0)
 

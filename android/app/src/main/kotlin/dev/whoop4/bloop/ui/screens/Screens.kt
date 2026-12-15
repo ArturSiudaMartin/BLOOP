@@ -95,12 +95,37 @@ private fun rememberDays(days: Long = 30): List<Pair<LocalDate, Map<String, Metr
 private fun nightsWithBaseline(days: List<Pair<LocalDate, Map<String, MetricValueEntity>>>) =
     days.count { it.second.containsKey(MetricKeys.HRV_LN_RMSSD) && it.second.containsKey(MetricKeys.RHR) }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.ui.Dest) -> Unit = {}) {
     val days = rememberDays()
     val today = days.firstOrNull()?.takeIf { it.first == LocalDate.now() }?.second.orEmpty()
     val baseline = days.filter { it.first < LocalDate.now() }.take(RecoveryModel.BASELINE_DAYS)
     HomePopups(onOpenSession)
+    val ctx = LocalContext.current
+    val app = remember { dev.whoop4.bloop.app.BloopApplication.from(ctx) }
+    val band by app.band.status.collectAsState()
+    val (granted, request) = rememberBluetoothPermission()
+    val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+    // Pull down at the top of Home = Sync now (same as the button in Device settings).
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        isRefreshing = band.syncing,
+        onRefresh = {
+            when {
+                !granted -> request()
+                band.address == null -> android.widget.Toast.makeText(ctx, "Pair your band in Device settings first", android.widget.Toast.LENGTH_SHORT).show()
+                !band.syncing -> act(ctx) { it.band.sync(it.settings.readOnlySync) }
+            }
+        },
+        state = pull,
+        indicator = {
+            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                state = pull, isRefreshing = band.syncing,
+                modifier = Modifier.align(Alignment.TopCenter),
+                containerColor = BloopColors.SurfaceHigh, color = BloopColors.Recovery,
+            )
+        },
+    ) {
     Page {
         UpdateCard(onlyWhenAvailable = true)
         val rec = today[MetricKeys.RECOVERY]?.value
@@ -144,6 +169,7 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
         }
         InfoCard("About these numbers", "Measured: heart rate and RR from the band. Derived: fixed formulas on that data (HRV, resting HR). " +
             "Estimate: inferred by Bloop's models (sleep, strain, recovery). Strain uses Bloop's own 0–21 scale.")
+    }
     }
 }
 

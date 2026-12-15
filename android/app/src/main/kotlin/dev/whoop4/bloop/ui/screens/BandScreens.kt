@@ -89,7 +89,7 @@ private fun bluetoothGranted(c: Context) = requiredPermissions()
 
 /** Returns (granted, request). */
 @Composable
-private fun rememberBluetoothPermission(): Pair<Boolean, () -> Unit> {
+internal fun rememberBluetoothPermission(): Pair<Boolean, () -> Unit> {
     val ctx = LocalContext.current
     var granted by remember { mutableStateOf(bluetoothGranted(ctx)) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = bluetoothGranted(ctx) }
@@ -154,7 +154,7 @@ private fun StatusLine(s: BandStatus) = Row(verticalAlignment = Alignment.Center
 
 private fun fmtTime(ms: Long?) = ms?.let { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)) } ?: "never"
 
-private fun act(ctx: Context, block: (BloopApplication) -> Unit) {
+internal fun act(ctx: Context, block: (BloopApplication) -> Unit) {
     BandService.ensureRunning(ctx)
     block(BloopApplication.from(ctx))
 }
