@@ -100,7 +100,7 @@ internal fun rememberBluetoothPermission(): Pair<Boolean, () -> Unit> {
 private fun PermissionCard(request: () -> Unit) = CardBox(Modifier.fillMaxWidth()) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Bluetooth permission needed", style = MaterialTheme.typography.titleMedium)
-        Text("Bloop needs the Nearby devices permission to find and talk to your band, and notifications to show a sync or live session in progress.",
+        Text("BLOOP needs the Nearby devices permission to find and talk to your band, and notifications to show a sync or live session in progress.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
         PrimaryButton("Grant permission", onClick = request)
     }
@@ -418,7 +418,7 @@ private fun DebugLogCard(app: BloopApplication) {
 
 private fun shareLog(ctx: Context, app: BloopApplication) {
     val header = buildString {
-        appendLine("Bloop ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} debug log")
+        appendLine("BLOOP ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} debug log")
         appendLine("Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
         appendLine("Status: ${app.band.status.value}")
         appendLine("----")
@@ -427,7 +427,7 @@ private fun shareLog(ctx: Context, app: BloopApplication) {
     val f = File(dir, "bloop-debug-log.txt").apply { writeText(app.log.exportText(header)) }
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
-        .putExtra(Intent.EXTRA_SUBJECT, "Bloop debug log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .putExtra(Intent.EXTRA_SUBJECT, "BLOOP debug log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     ctx.startActivity(Intent.createChooser(send, "Share debug log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
@@ -520,7 +520,7 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                 else "Each zone must start higher than the one before (40–240 bpm).",
                 color = if (zonesValid) BloopColors.Muted else BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
         }
-        Text("Only used on this phone. Leave max and resting HR empty to have Bloop work them out: max HR from your date of birth " +
+        Text("Only used on this phone. Leave max and resting HR empty to have BLOOP work them out: max HR from your date of birth " +
             "(or, without an age, from the highest heart rate seen, which makes strain read high) and resting HR from your nights.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
         PrimaryButton("Save and recompute metrics", enabled = (!customZones || zonesValid) && maxOk && restOk) {

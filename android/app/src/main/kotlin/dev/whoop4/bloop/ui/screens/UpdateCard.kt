@@ -49,7 +49,7 @@ internal fun UpdateCard(onlyWhenAvailable: Boolean) {
             Text(if (active) "Update available" else "App updates", style = MaterialTheme.typography.titleMedium)
             when (val s = state) {
                 is Updater.State.Available -> {
-                    Text("Bloop ${s.version} is ready (you have ${u.currentVersion})" +
+                    Text("BLOOP ${s.version} is ready (you have ${u.currentVersion})" +
                         (if (s.sizeBytes > 0) ", %.0f MB".format(s.sizeBytes / 1e6) else "") + ".",
                         color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                     if (s.notes.isNotEmpty()) {
@@ -58,20 +58,20 @@ internal fun UpdateCard(onlyWhenAvailable: Boolean) {
                             modifier = Modifier.clickable { showNotes = true })
                     }
                     if (!canInstall) {
-                        Text("First allow Bloop to install updates: tap below, turn on \"Allow from this source\", then come back.",
+                        Text("First allow BLOOP to install updates: tap below, turn on \"Allow from this source\", then come back.",
                             color = BloopColors.Caution, style = MaterialTheme.typography.bodyMedium)
                         PrimaryButton("Allow updates") { u.openInstallPermission(ctx) }
                     } else PrimaryButton("Update now", color = BloopColors.Recovery) { app.scope.launch { u.downloadAndInstall() } }
                     Text("Your data stays. Android asks you to confirm the update.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
                 }
                 is Updater.State.Downloading -> {
-                    Text("Downloading Bloop ${s.version}… ${(s.fraction * 100).toInt()} %", style = MaterialTheme.typography.bodyMedium)
+                    Text("Downloading BLOOP ${s.version}… ${(s.fraction * 100).toInt()} %", style = MaterialTheme.typography.bodyMedium)
                     LinearProgressIndicator(progress = { s.fraction }, modifier = Modifier.fillMaxWidth(), color = BloopColors.Recovery,
                         trackColor = BloopColors.SurfaceHigh)
                 }
-                is Updater.State.Installing -> Text("Installing… confirm on the Android screen if it asks. Bloop restarts when it's done.",
+                is Updater.State.Installing -> Text("Installing… confirm on the Android screen if it asks. BLOOP restarts when it's done.",
                     style = MaterialTheme.typography.bodyMedium)
-                is Updater.State.UpToDate -> Text("Bloop ${u.currentVersion} is the newest version.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+                is Updater.State.UpToDate -> Text("BLOOP ${u.currentVersion} is the newest version.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 is Updater.State.Failed -> {
                     Text(s.message, color = BloopColors.Strain, style = MaterialTheme.typography.bodyMedium)
                     SecondaryButton("Open the releases page", Modifier.fillMaxWidth()) {
@@ -79,7 +79,7 @@ internal fun UpdateCard(onlyWhenAvailable: Boolean) {
                     }
                 }
                 Updater.State.Checking -> Text("Checking…", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-                Updater.State.Idle -> Text("You have Bloop ${u.currentVersion}. Bloop checks for a new version when you open it.",
+                Updater.State.Idle -> Text("You have BLOOP ${u.currentVersion}. BLOOP checks for a new version when you open it.",
                     color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             }
             if (!onlyWhenAvailable && !active) Row {

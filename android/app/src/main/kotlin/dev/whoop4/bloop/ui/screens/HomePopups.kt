@@ -38,7 +38,7 @@ internal fun HomePopups(onOpenSession: (Long) -> Unit) {
     if (!testShown) {
         Popup(
             title = "Test pop-up",
-            text = "If you can read this, Bloop's pop-ups work. From now on they appear here when Bloop detects an activity " +
+            text = "If you can read this, BLOOP's pop-ups work. From now on they appear here when BLOOP detects an activity " +
                 "and when a new version is ready. This test is shown only once.",
             confirm = "OK", onConfirm = { app.settings.testPopupShown = true; testShown = true },
         )
@@ -49,7 +49,7 @@ internal fun HomePopups(onOpenSession: (Long) -> Unit) {
     if (u is Updater.State.Available && u.version != dismissedVersion) {
         Popup(
             title = "Update available",
-            text = "Bloop ${u.version} is ready (you have ${app.updater.currentVersion}). Your data stays." +
+            text = "BLOOP ${u.version} is ready (you have ${app.updater.currentVersion}). Your data stays." +
                 (if (u.notes.isNotBlank()) "\n\n" + u.notes.take(600) else ""),
             confirm = "Update now",
             onConfirm = {
@@ -75,7 +75,7 @@ internal fun HomePopups(onOpenSession: (Long) -> Unit) {
     val more = unseen.size - 1
     Popup(
         title = "Activity detected",
-        text = "Bloop recognised an activity: ${dayLabel(start.toLocalDate())}, ${clock(a.startUtcMs)}–${clock(end)} (${elapsed(end - a.startUtcMs)}). " +
+        text = "BLOOP recognised an activity: ${dayLabel(start.toLocalDate())}, ${clock(a.startUtcMs)}–${clock(end)} (${elapsed(end - a.startUtcMs)}). " +
             "It's ready to view. Open it to choose what kind of activity it was." +
             (if (more > 0) "\n\n$more more detected." else ""),
         confirm = "View", onConfirm = { app.autoWorkouts.markSeen(listOf(a.id)); onOpenSession(a.id) },

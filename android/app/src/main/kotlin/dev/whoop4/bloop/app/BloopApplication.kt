@@ -32,7 +32,7 @@ class BloopApplication : Application() {
         db = BloopDatabase.create(this)
         ingest = IngestRepository(db)
         log = DebugLog(File(filesDir, "logs/debug.log"))
-        log.i("Bloop ${packageManager.getPackageInfo(packageName, 0).versionName} started")
+        log.i("BLOOP ${packageManager.getPackageInfo(packageName, 0).versionName} started")
         // A crash would otherwise leave no trace in the shareable log (a sync on 2026-11-20 just stopped).
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

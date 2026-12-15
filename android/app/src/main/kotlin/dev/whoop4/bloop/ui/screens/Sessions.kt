@@ -345,7 +345,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
         if (a.type == Activities.GENERIC) CardBox(Modifier.fillMaxWidth().clickable { changingType = true }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Detected automatically", style = MaterialTheme.typography.titleMedium)
-                Text("Bloop saw your heart rate stay in zone 1 or above for this time. What was it?",
+                Text("BLOOP saw your heart rate stay in zone 1 or above for this time. What was it?",
                     color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 PrimaryButton("Choose activity type") { changingType = true }
             }
@@ -426,7 +426,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
                     stats == null -> Text("Nothing to export until there is heart-rate data.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                     stravaAthlete == null -> {
                         PrimaryButton("Strava", color = Color(0xFFFC5200), icon = BloopIcons.Upload) { onUploadStrava(a.id) }
-                        Text("Opens Strava's upload page inside Bloop: sign in once, tap Choose files and Bloop gives it this activity, then tap Save & View. " +
+                        Text("Opens Strava's upload page inside BLOOP: sign in once, tap Choose files and BLOOP gives it this activity, then tap Save & View. " +
                             "Strava doesn't allow apps to press that last button for you without its paid developer access.",
                             color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
                         TextButton({ uploadHelper(ctx, a, hr, stats)?.let { stravaState = it } }) { Text("Use the browser instead", color = BloopColors.Muted) }
@@ -494,7 +494,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
         title = { Text("Delete this activity?") },
-        text = { Text("Only the activity is removed from Bloop (not from Strava). Its heart-rate data stays on the phone.") },
+        text = { Text("Only the activity is removed from BLOOP (not from Strava). Its heart-rate data stays on the phone.") },
         confirmButton = { TextButton({ deleting = false; app.scope.launch { app.db.activities().delete(a.id); app.autoWorkouts.rejected(a); app.settings.setStravaActivity(a.id, null); app.recomputeFrom(a.startUtcMs) }; onClosed() }) { Text("Delete", color = BloopColors.Strain) } },
         dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
         containerColor = BloopColors.Surface,
@@ -792,7 +792,7 @@ private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClic
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false; scope.launch { offset.animateTo(0f) } },
         title = { Text("Delete ${a.title()}?") },
-        text = { Text("Only the activity is removed from Bloop (not from Strava). Its heart-rate data stays on the phone.") },
+        text = { Text("Only the activity is removed from BLOOP (not from Strava). Its heart-rate data stays on the phone.") },
         confirmButton = {
             TextButton({
                 confirming = false
@@ -932,7 +932,7 @@ private fun EffortDialog(unit: dev.whoop4.bloop.app.PaceUnit, watts: Double?, sp
                 }
                 else OutlinedTextField(kmhText, { t -> kmhText = t.filter { it.isDigit() || it == '.' || it == ',' }.take(5) }, label = { Text("Average km/h") },
                     singleLine = true, isError = !sOk, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                Text("Your own average for the workout, so warm-up and cool-down don't count. Kept in Bloop only: it isn't sent to Strava. " +
+                Text("Your own average for the workout, so warm-up and cool-down don't count. Kept in BLOOP only: it isn't sent to Strava. " +
                     "Leave a box empty to remove it.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             }
         },
@@ -1077,7 +1077,7 @@ private fun EditTimesDialog(a: ActivitySessionEntity, onStrava: Boolean, onDismi
                 }
                 if (to != null && error == null) Text("Duration " + elapsed(to - from), color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
                 error?.let { Text(it, color = BloopColors.Strain, style = MaterialTheme.typography.labelSmall) }
-                if (onStrava) Text("Already uploaded to Strava: change the times there too, Bloop can't update it.",
+                if (onStrava) Text("Already uploaded to Strava: change the times there too, BLOOP can't update it.",
                     color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
             }
         },

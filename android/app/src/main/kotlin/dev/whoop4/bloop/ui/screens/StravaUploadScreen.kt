@@ -79,7 +79,7 @@ fun StravaUploadScreen(id: Long, onDone: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Sign in, tap Choose files (Bloop gives Strava this activity's file), then Save & View.",
+            Text("Sign in, tap Choose files (BLOOP gives Strava this activity's file), then Save & View.",
                 color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CopyChip("Title: $title", title, ctx, Modifier.weight(1f))
@@ -138,7 +138,7 @@ fun StravaUploadScreen(id: Long, onDone: () -> Unit) {
                                     app.settings.setStravaActivity(a.id, sid)
                                     app.log.i("strava: session ${a.id} uploaded as activity $sid (in-app page)")
                                 }
-                                note = "Uploaded. You can go back to Bloop."
+                                note = "Uploaded. You can go back to BLOOP."
                             }
                         }
                     }

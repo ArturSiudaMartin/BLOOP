@@ -187,7 +187,7 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
                 style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp))
         }
         InfoCard("About these numbers", "Measured: heart rate and RR from the band. Derived: fixed formulas on that data (HRV, resting HR). " +
-            "Estimate: inferred by Bloop's models (sleep, strain, recovery). Strain uses Bloop's own 0–21 scale.")
+            "Estimate: inferred by BLOOP's models (sleep, strain, recovery). Strain uses BLOOP's own 0–21 scale.")
     }
     }
     }
@@ -572,7 +572,7 @@ fun AlarmScreen() {
                 BandService.ensureRunning(ctx); app.band.stopBuzz()
             }
         }
-        InfoCard("How the alarm works", "At alarm time Bloop connects to the band and makes it vibrate; the phone itself makes no sound. " +
+        InfoCard("How the alarm works", "At alarm time BLOOP connects to the band and makes it vibrate; the phone itself makes no sound. " +
             "Keep Bluetooth on and the phone near you. Try Test first.")
     }
 

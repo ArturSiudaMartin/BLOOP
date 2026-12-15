@@ -61,7 +61,7 @@ class BandService : Service() {
             else -> "Connected to band"
         }
         val text = s.sync?.takeIf { s.syncing }?.let { "Pass ${it.pass} · ${it.batches} batches · ${it.newSamples} new samples" }
-            ?: s.liveNote ?: s.name ?: "Bloop"
+            ?: s.liveNote ?: s.name ?: "BLOOP"
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_bloop).setContentTitle(title).setContentText(text)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)

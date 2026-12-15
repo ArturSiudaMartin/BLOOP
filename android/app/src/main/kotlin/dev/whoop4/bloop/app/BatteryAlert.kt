@@ -57,7 +57,7 @@ object BatteryAlert {
                 if (!s.batteryCharging) {
                     s.batteryCharging = true
                     if (fresh && s.batteryChargeAlertEnabled && pct < FULL_PCT)
-                        post(c, CHANNEL_CHARGE, "Band charging", ID_CHARGE, "Band is charging: ${"%.0f".format(pct)}%", "Bloop will tell you when it's full.")
+                        post(c, CHANNEL_CHARGE, "Band charging", ID_CHARGE, "Band is charging: ${"%.0f".format(pct)}%", "BLOOP will tell you when it's full.")
                 }
             } else if (pct <= prev - 1) {   // a clear drop: off the charger
                 s.batteryCharging = false; s.batteryFullAlerted = false
