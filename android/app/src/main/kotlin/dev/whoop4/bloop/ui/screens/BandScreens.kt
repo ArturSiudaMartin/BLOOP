@@ -254,6 +254,7 @@ fun DeviceScreen() {
         .collectAsStateWithLifecycle(null)
 
     Page {
+        UpdateCard(onlyWhenAvailable = false)
         if (!granted) PermissionCard(request)
 
         // ---- band
@@ -341,7 +342,6 @@ fun DeviceScreen() {
 
         // ---- profile (inputs for the metrics)
         ProfileCard(app)
-        UpdateCard(onlyWhenAvailable = false)
         StravaCard(app)
 
         // ---- debug log

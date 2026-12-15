@@ -40,9 +40,13 @@ class Updater(private val context: Context, private val settings: Settings, priv
 
     val currentVersion: String = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0"
 
-    /** Checks GitHub; with [ifDue], only when the last check was more than [CHECK_EVERY_MS] ago. */
+    /**
+     * Checks GitHub; with [ifDue], only when the last check was more than [CHECK_EVERY_MS] ago. The result lives in
+     * memory only, so the first check after the app starts always runs: otherwise a restart within the hour left
+     * Home with no update message even though one was available.
+     */
     suspend fun check(ifDue: Boolean = false) {
-        if (ifDue && System.currentTimeMillis() - settings.updateLastCheck < CHECK_EVERY_MS) return
+        if (ifDue && _state.value !is State.Idle && System.currentTimeMillis() - settings.updateLastCheck < CHECK_EVERY_MS) return
         if (_state.value is State.Downloading || _state.value is State.Installing) return
         _state.value = State.Checking
         _state.value = runCatching { fetchNewest() }.fold(
