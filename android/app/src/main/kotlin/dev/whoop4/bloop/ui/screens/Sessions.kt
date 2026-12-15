@@ -304,14 +304,15 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     }
     val custom = app.settings.zoneBounds
     val maxHr = app.settings.maxHr?.toDouble() ?: app.settings.age?.let { HeartRateMax.tanaka(it).bpm } ?: storedMax.firstOrNull()?.value
+    val restHr = app.settings.restingHr?.toDouble() ?: storedRest.firstOrNull()?.value
     val zoneOf: ((Int) -> Int)? = when {
         custom != null -> { h -> Zones.ofBounds(h, custom) }
+        maxHr != null && restHr != null -> { h -> Zones.zone(h, restHr, maxHr) }
         maxHr != null -> { h -> Zones.ofMax(h, maxHr) }
         else -> null
     }
-    val stats = remember(hr, custom, maxHr) { sessionStats(hr, zoneOf) }
+    val stats = remember(hr, custom, maxHr, restHr) { sessionStats(hr, zoneOf) }
     val end = a.endUtcMs ?: System.currentTimeMillis()
-    val restHr = app.settings.restingHr?.toDouble() ?: storedRest.firstOrNull()?.value
     val strainResult = remember(hr, maxHr, restHr, custom, type) {
         Strain.of(hr, a.startUtcMs, end + 1,
             restHr?.let { Metric.Derived(it, "stored", 1.0) } ?: Metric.Missing("no resting HR"),
@@ -944,20 +945,23 @@ private fun EditTimesDialog(a: ActivitySessionEntity, onStrava: Boolean, onDismi
 // ------------------------------------------------------------------ Strava connection (Device screen)
 
 @Composable
-internal fun StravaCard(app: BloopApplication) = CardBox(Modifier.fillMaxWidth()) {
+internal fun StravaCard(app: BloopApplication) = Collapsible("Strava",
+    summary = if (app.strava.athlete.collectAsState().value != null) "Connected" else "Not connected") {
     val ctx = LocalContext.current
     val athlete by app.strava.athlete.collectAsState()
     var id by remember { mutableStateOf(app.settings.stravaClientId.orEmpty()) }
     var secret by remember { mutableStateOf(app.settings.stravaClientSecret.orEmpty()) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Strava", style = MaterialTheme.typography.titleMedium)
+        Text("Needs a Strava subscription: since June 2026 Strava only lets your own API application work while the " +
+            "account that made it has a paid subscription (there's no separate API fee).",
+            color = BloopColors.Caution, style = MaterialTheme.typography.bodyMedium)
         val a = athlete
         if (a != null) {
             Row2("Connected as", a)
-            Text("Open an activity and tap Upload to Strava.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            Text("Open an activity and tap Strava.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             SecondaryButton("Disconnect", Modifier.fillMaxWidth()) { app.strava.disconnect() }
         } else {
-            Text("Strava only lets apps upload through an API application, so you make your own (free, about a minute):\n" +
+            Text("Strava only lets apps upload through an API application, so you make your own (about a minute):\n" +
                 "1. In a browser, sign in at strava.com/settings/api and create an app. Any name, category and website will do; " +
                 "set Authorization Callback Domain to localhost.\n" +
                 "2. Copy its Client ID and Client Secret below.\n" +

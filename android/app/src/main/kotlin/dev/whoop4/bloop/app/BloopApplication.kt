@@ -188,10 +188,23 @@ class Settings(c: Context) {
     var readOnlySync: Boolean
         get() = p.getBoolean("readOnlySync", false)
         set(v) = p.edit().putBoolean("readOnlySync", v).apply()
-    /** For the Tanaka maximum-HR formula; null = not set (maximum HR is then estimated from data). */
-    var age: Int?
-        get() = p.getInt("age", -1).takeIf { it > 0 }
-        set(v) = p.edit().putInt("age", v ?: -1).apply()
+    /**
+     * Date of birth, for the Tanaka maximum-HR formula; null = not set (maximum HR is then estimated from data).
+     * Older versions stored only an age: that becomes a date of birth half a year past the birthday, so the age reads
+     * the same, and is saved so it stays fixed from then on.
+     */
+    var birthDate: java.time.LocalDate?
+        get() {
+            p.getLong("birthEpochDay", Long.MIN_VALUE).takeIf { it != Long.MIN_VALUE }?.let { return java.time.LocalDate.ofEpochDay(it) }
+            val oldAge = p.getInt("age", -1).takeIf { it > 0 } ?: return null
+            val d = java.time.LocalDate.now().minusYears(oldAge.toLong()).minusMonths(6)
+            p.edit().putLong("birthEpochDay", d.toEpochDay()).remove("age").apply()
+            return d
+        }
+        set(v) { p.edit().apply { if (v == null) remove("birthEpochDay") else putLong("birthEpochDay", v.toEpochDay()) }.remove("age").apply() }
+    /** Whole years today, from [birthDate]. */
+    val age: Int?
+        get() = birthDate?.let { java.time.Period.between(it, java.time.LocalDate.now()).years }?.takeIf { it > 0 }
     /** Maximum heart rate entered by the user (bpm); overrides the age formula and the estimate. */
     var maxHr: Int?
         get() = p.getInt("maxHr", -1).takeIf { it > 0 }

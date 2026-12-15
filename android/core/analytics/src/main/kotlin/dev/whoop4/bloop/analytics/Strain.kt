@@ -16,6 +16,9 @@ object Zones {
     /** Lower bound of zone k (1..5) as a fraction of max HR (or of HRR for [zone]); zone 5 ends at max. */
     fun lowerFraction(k: Int) = 0.4 + 0.1 * k
 
+    /** Zone k's lower bound in bpm on heart-rate reserve: rest + fraction × (max − rest). */
+    fun lowerBpm(k: Int, rest: Double, max: Double) = rest + lowerFraction(k) * (max - rest)
+
     /**
      * Display zones, as % of maximum HR (the usual watch/app convention): zone k covers 50+10(k−1) % to
      * 60+10(k−1) % of HRmax. These are what the Strain screen shows as time in zones.
@@ -36,7 +39,7 @@ object Zones {
     /** User-defined zones: [lower] holds the lower bound in bpm of zones 1..5, ascending. */
     fun ofBounds(hr: Int, lower: List<Int>): Int = lower.indexOfLast { hr >= it } + 1
 
-    /** Karvonen heart-rate-reserve zones (not used for the score since v3): zone k covers 50+10(k−1) % to 60+10(k−1) % of HRR. */
+    /** Karvonen heart-rate-reserve zones (as WHOOP): zone k covers 50+10(k−1) % to 60+10(k−1) % of HRR. These are the displayed zones. */
     fun zone(hr: Int, rest: Double, max: Double): Int {
         if (max <= rest) return 0
         val f = (hr - rest) / (max - rest)
@@ -93,7 +96,7 @@ data class StrainResult(
  * hour in zone 2 scored only ≈ 8.
  */
 object Strain {
-    const val METHOD = "banister-trimp-muscular-bloop21-v4"
+    const val METHOD = "banister-trimp-muscular-bloop21-hrr-zones-v5"
     const val HRR_FLOOR = 0.3
     const val SCALE_C = 70.0
     const val SCALE_P = 1.1
@@ -145,7 +148,7 @@ object Strain {
             val dt = (next - pts[i].tsMs).coerceIn(0, MAX_DT_MS)
             covered += dt
             val dtMin = dt / 60_000.0
-            val z = if (custom != null) Zones.ofBounds(pts[i].hr, custom) else Zones.ofMax(pts[i].hr, m.bpm)
+            val z = if (custom != null) Zones.ofBounds(pts[i].hr, custom) else Zones.zone(pts[i].hr, r, m.bpm)
             minutes[z] += dtMin
             trimp += dtMin * weight((pts[i].hr - r) / (m.bpm - r))
             val p = pts[i]

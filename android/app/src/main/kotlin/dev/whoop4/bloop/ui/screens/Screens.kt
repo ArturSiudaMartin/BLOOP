@@ -286,9 +286,10 @@ fun StrainScreen() {
                         ZoneBar("Zone $z", if (z < 5) "${custom[z - 1]}–${custom[z] - 1} bpm" else "${custom[4]}+ bpm", mins[z - 1], top, zoneColors[z - 1])
                         continue
                     }
-                    val lo = maxBpm?.let { "%.0f".format(it * dev.whoop4.bloop.analytics.Zones.lowerFraction(z)) }
-                    val hi = maxBpm?.let { if (z == 5) "max" else "%.0f".format(it * dev.whoop4.bloop.analytics.Zones.lowerFraction(z + 1) - 1) }
-                    ZoneBar("Zone $z", if (lo != null) "$lo–$hi bpm" else "${40 + 10 * z}–${50 + 10 * z} % max", mins[z - 1], top, zoneColors[z - 1])
+                    val Z = dev.whoop4.bloop.analytics.Zones
+                    val lo = if (maxBpm != null && restBpm != null) "%.0f".format(Z.lowerBpm(z, restBpm, maxBpm)) else null
+                    val hi = if (maxBpm != null && restBpm != null) (if (z == 5) "max" else "%.0f".format(Z.lowerBpm(z + 1, restBpm, maxBpm) - 1)) else null
+                    ZoneBar("Zone $z", if (lo != null) "$lo–$hi bpm" else "${40 + 10 * z}–${50 + 10 * z} % HRR", mins[z - 1], top, zoneColors[z - 1])
                 }
                 val inZones = mins.filterNotNull().sum()
                 if (today[MetricKeys.STRAIN_DATA_MIN] != null) Row2("Total in zones 1–5", fmtMinutes(inZones))
@@ -306,7 +307,7 @@ fun StrainScreen() {
                 today[MetricKeys.ZONE_REST]?.method?.takeIf { it.isNotEmpty() }?.let { Row2("", restSource(it), BloopColors.Muted) }
                 if (custom != null && (maxBpm != null || restBpm != null)) Text("Your custom zones are on, so these don't change the zones or strain.",
                     color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
-                if (maxBpm == null || restBpm == null) Text("Not known yet: enter them on the Device screen → Profile, or set your age and sync a night.",
+                if (maxBpm == null || restBpm == null) Text("Not known yet: enter them in Device settings → Profile, or set your date of birth and sync a night.",
                     color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
                 MetricRow("Average heart rate", today[MetricKeys.HR_AVG]) { "%.0f bpm".format(it) }
                 MetricRow("TRIMP (Banister)", today[MetricKeys.TRIMP]) { "%.0f".format(it) }
@@ -322,7 +323,9 @@ fun StrainScreen() {
             "(HR − resting) / (max − resting), with Banister's TRIMP weighting, so a minute near max counts about 7× a brisk walk and " +
             "sitting adds nothing. The total is mapped to 0–21 on a curve tuned to read like WHOOP's day strain: an ordinary day ≈ 6, " +
             "plus an easy hour's run ≈ 13, a long hard day 18+. " + (if (app.settings.zoneBounds != null) "Your custom zones change the time in zones shown above, not the score. " else "") +
-            "An accurate max heart rate matters most: set it on the Device screen → Profile if you know it.")
+            "Zones are heart-rate reserve too: zone 1 starts at 50 % of the way from resting to max, each zone 10 % more. " +
+            "Max heart rate comes from your date of birth (208 − 0.7 × age, the Tanaka formula) unless you enter it; " +
+            "an accurate max matters most, so set it in Device settings → Profile if you know it.")
     }
 }
 

@@ -27,6 +27,7 @@ object BloopIcons {
     val Back = icon("back", "M15,5 L8,12 L15,19")
     /** Points down; rotated 180° when a section is open. */
     val Chevron = icon("chevron", "M6,9 L12,15 L18,9")
+    val Calendar = icon("calendar", "M4,6 H20 V20 H4 Z", "M4,10 H20", "M8,3 V7", "M16,3 V7")
     val Close = icon("close", "M6,6 L18,18", "M18,6 L6,18")
     val Play = icon("play", "M8,5 L19,12 L8,19 Z")
     val Stop = icon("stop", "M7,7 H17 V17 H7 Z")

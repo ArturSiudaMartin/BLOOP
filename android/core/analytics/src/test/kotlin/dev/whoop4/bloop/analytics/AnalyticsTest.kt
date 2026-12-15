@@ -286,10 +286,10 @@ class StrainTest {
     private fun w(hr: Int) = Strain.weight((hr - 60.0) / 130.0)
 
     @Test fun displayMinutesAndBanisterTrimp() {
-        // 140 bpm with rest 60 / max 190: zone 3 of max HR (74 %), HRR 61.5 %
+        // 140 bpm with rest 60 / max 190: HRR 61.5 %, so zone 2 (zones are on heart-rate reserve)
         val pts = (0 until 600).map { HrPoint(it * 1000L, 140) }
         val s = Strain.of(pts, 0, HOUR, Metric.Derived(60.0, "t", 1.0), max) as Metric.Estimated
-        assertEquals(10.0, s.value.zoneMinutes[3], 0.05)
+        assertEquals(10.0, s.value.zoneMinutes[2], 0.05)
         assertEquals(10 * w(140), s.value.trimp, 0.01)
         assertEquals(10.0, s.value.minutesWithData, 0.05)
     }

@@ -28,12 +28,13 @@ class AutoWorkouts(private val db: BloopDatabase, private val settings: Settings
         _unseen.value = settings.unseenAutoActivities
     }
 
-    /** Zone 1's lower bound in bpm: the custom zones, else 50 % of maximum heart rate. */
+    /** Zone 1's lower bound in bpm: the custom zones, else 50 % of heart-rate reserve (50 % of max without a resting HR). */
     private suspend fun zone1(device: String): Int? {
         settings.zoneBounds?.let { return it[0] }
         val max = settings.maxHr?.toDouble() ?: settings.age?.let { HeartRateMax.tanaka(it).bpm }
             ?: db.metrics().observe(device, MetricKeys.ZONE_MAX, 1).first().firstOrNull()?.value ?: return null
-        return Math.round(max * Zones.lowerFraction(1)).toInt()
+        val rest = settings.restingHr?.toDouble() ?: db.metrics().observe(device, MetricKeys.ZONE_REST, 1).first().firstOrNull()?.value
+        return Math.round(if (rest != null && rest < max) Zones.lowerBpm(1, rest, max) else max * Zones.lowerFraction(1)).toInt()
     }
 
     suspend fun detect(device: String, fromUtcMs: Long) = lock.withLock {

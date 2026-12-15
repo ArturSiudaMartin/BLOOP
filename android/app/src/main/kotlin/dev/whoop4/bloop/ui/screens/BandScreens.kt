@@ -29,6 +29,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -337,8 +341,8 @@ fun DeviceScreen() {
 
         // ---- profile (inputs for the metrics)
         ProfileCard(app)
-        StravaCard(app)
         UpdateCard(onlyWhenAvailable = false)
+        StravaCard(app)
 
         // ---- debug log
         DebugLogCard(app)
@@ -398,9 +402,8 @@ private fun ScanDialog(app: BloopApplication, onDismiss: () -> Unit) {
 private fun DebugLogCard(app: BloopApplication) {
     val ctx = LocalContext.current
     val lines by app.log.lines.collectAsStateWithLifecycle()
-    CardBox(Modifier.fillMaxWidth()) {
+    Collapsible("Debug log", summary = "${lines.size} lines") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Debug log", style = MaterialTheme.typography.titleMedium)
             Text("Every connection step and message exchanged with the band. If something doesn't work, tap Share and send the file.",
                 color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             Text(lines.takeLast(14).joinToString("\n") { it.substringAfter(' ').substringAfter(' ') }.ifEmpty { "(empty)" },
@@ -429,8 +432,9 @@ private fun shareLog(ctx: Context, app: BloopApplication) {
 }
 
 @Composable
-private fun ProfileCard(app: BloopApplication) = CardBox(Modifier.fillMaxWidth()) {
-    var ageText by remember { mutableStateOf(app.settings.age?.toString().orEmpty()) }
+private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary = app.settings.age?.let { "Age $it" }) {
+    var dob by remember { mutableStateOf(app.settings.birthDate) }
+    var pickingDob by remember { mutableStateOf(false) }
     var maxText by remember { mutableStateOf(app.settings.maxHr?.toString().orEmpty()) }
     var restText by remember { mutableStateOf(app.settings.restingHr?.toString().orEmpty()) }
     val maxOk = maxText.isEmpty() || maxText.toIntOrNull() in 120..230
@@ -441,15 +445,22 @@ private fun ProfileCard(app: BloopApplication) = CardBox(Modifier.fillMaxWidth()
     val bounds = zoneText.map { it.value.toIntOrNull() }
     val zonesValid = bounds.all { it != null && it in 40..240 } && bounds.filterNotNull().zipWithNext().all { (a, b) -> a < b }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Profile", style = MaterialTheme.typography.titleMedium)
-        androidx.compose.material3.OutlinedTextField(
-            value = ageText,
-            onValueChange = { v -> ageText = v.filter { it.isDigit() }.take(3) },
-            label = { Text("Age (for maximum heart rate)") },
-            singleLine = true,
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // Date of birth: tap to pick (the age for the maximum-HR formula follows from it).
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh)
+                .clickable { pickingDob = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(BloopIcons.Calendar, contentDescription = null, tint = BloopColors.Muted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("DATE OF BIRTH", style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+                Text(dob?.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.LONG)) ?: "Not set",
+                    style = MaterialTheme.typography.bodyLarge)
+            }
+            dob?.let { Text("${java.time.Period.between(it, java.time.LocalDate.now()).years} y", color = BloopColors.Muted) }
+        }
+        if (pickingDob) DobPicker(dob, onDismiss = { pickingDob = false }) { dob = it; pickingDob = false }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedTextField(
                 value = maxText,
@@ -502,18 +513,55 @@ private fun ProfileCard(app: BloopApplication) = CardBox(Modifier.fillMaxWidth()
                 else "Each zone must start higher than the one before (40–240 bpm).",
                 color = if (zonesValid) BloopColors.Muted else BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
         }
-        Text("Only used on this phone. Leave max and resting HR empty to have Bloop work them out: max HR from your age " +
+        Text("Only used on this phone. Leave max and resting HR empty to have Bloop work them out: max HR from your date of birth " +
             "(or, without an age, from the highest heart rate seen, which makes strain read high) and resting HR from your nights.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
         PrimaryButton("Save and recompute metrics", enabled = (!customZones || zonesValid) && maxOk && restOk) {
             app.settings.maxHr = maxText.toIntOrNull()
             app.settings.restingHr = restText.toIntOrNull()
             app.settings.zoneBounds = if (customZones && zonesValid) bounds.filterNotNull() else null
-            app.settings.age = ageText.toIntOrNull()?.takeIf { it in 10..100 }
+            app.settings.birthDate = dob
             app.settings.sleepNeedHours = need
             app.recomputeAll()
         }
     }
+}
+
+/** A card whose body opens and closes when its title row is tapped. Starts closed. */
+@Composable
+internal fun Collapsible(title: String, summary: String? = null, content: @Composable () -> Unit) = CardBox(Modifier.fillMaxWidth()) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) -90f else 90f, label = "chevron")
+    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (!open) summary?.let { Text(it, color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium) }
+            Spacer(Modifier.width(8.dp))
+            Icon(BloopIcons.Open, contentDescription = if (open) "Close" else "Open", tint = BloopColors.Muted,
+                modifier = Modifier.size(20.dp).rotate(turn))
+        }
+        if (open) content()
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun DobPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPick: (java.time.LocalDate) -> Unit) {
+    val dayMs = 86_400_000L
+    val thisYear = java.time.LocalDate.now().year
+    val state = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = (current ?: java.time.LocalDate.now().minusYears(30)).toEpochDay() * dayMs,
+        yearRange = (thisYear - 100)..(thisYear - 10),
+        initialDisplayMode = androidx.compose.material3.DisplayMode.Input,
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton({ state.selectedDateMillis?.let { onPick(java.time.LocalDate.ofEpochDay(Math.floorDiv(it, dayMs))) } },
+                enabled = state.selectedDateMillis != null) { Text("OK") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+    ) { androidx.compose.material3.DatePicker(state, title = null, showModeToggle = true) }
 }
 
 /** Starting values for custom zones: zone 2 = 140–154 bpm, 15 bpm per zone. */
