@@ -107,10 +107,12 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
     val band by app.band.status.collectAsState()
     val (granted, request) = rememberBluetoothPermission()
     val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-    // Pull down at the top of Home = Sync now (same as the button in Device settings).
+    // Pull down at the top of Home = Sync now (same as the button in Device settings) plus an update check.
+    // The pull arrow only follows the finger; progress shows as SYNCING in the top bar, so nothing covers the dials.
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-        isRefreshing = band.syncing,
+        isRefreshing = false,
         onRefresh = {
+            app.scope.launch { app.updater.check() }
             when {
                 !granted -> request()
                 band.address == null -> android.widget.Toast.makeText(ctx, "Pair your band in Device settings first", android.widget.Toast.LENGTH_SHORT).show()
@@ -120,7 +122,7 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
         state = pull,
         indicator = {
             androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                state = pull, isRefreshing = band.syncing,
+                state = pull, isRefreshing = false,
                 modifier = Modifier.align(Alignment.TopCenter),
                 containerColor = BloopColors.SurfaceHigh, color = BloopColors.Recovery,
             )
