@@ -9,6 +9,10 @@ Direct BLE access to the **Whoop 4.0 strap** — pull your own HR / RR-intervals
 └───────────────┘         └─────────────┘           └──────────────┘
 ```
 
+## Where this started
+
+This repo began as a fork of [andyguzmaneth/whoop4-ble](https://github.com/andyguzmaneth/whoop4-ble) and has since been detached to stand on its own. A big thank you to its creator, [@andyguzmaneth](https://github.com/andyguzmaneth): their work is the base of this project, including the reverse-engineered Bluetooth connection to the band that everything here, the Bloop Android app included, is built on.
+
 ## What this is, in one minute
 
 Whoop 4.0 records HR, RR intervals, skin temperature, and accelerometer data to internal flash continuously, and broadcasts everything over Bluetooth Low Energy. The data is yours — the protocol is just undocumented. This repo is the cleaned-up output of reverse-engineering that protocol so you can:
