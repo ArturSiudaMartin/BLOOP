@@ -171,7 +171,10 @@ class BloopApplication : Application() {
 }
 
 /** Change to recompute every stored day once on the next start (0.4.6: clears rows 0.4.5 left next to the new strain). */
-private val ANALYTICS_VERSION = dev.whoop4.bloop.analytics.Strain.METHOD + "+day-replace"
+private val ANALYTICS_VERSION = listOf(
+    dev.whoop4.bloop.analytics.Strain.METHOD, dev.whoop4.bloop.analytics.SleepDetector.METHOD, dev.whoop4.bloop.analytics.Hrv.METHOD,
+    dev.whoop4.bloop.analytics.RestingHr.METHOD, dev.whoop4.bloop.analytics.Recovery.METHOD, dev.whoop4.bloop.analytics.SleepPerformance.METHOD,
+).joinToString("+") + "+day-replace"
 
 class Settings(c: Context) {
     private val p = c.getSharedPreferences("bloop", Context.MODE_PRIVATE)

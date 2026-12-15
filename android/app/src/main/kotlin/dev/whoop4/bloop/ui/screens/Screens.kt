@@ -127,6 +127,8 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
                     KeyStatDivider()
                     KeyStat("Resting heart rate", today[MetricKeys.RHR]?.value, baseline.mapNotNull { it.second[MetricKeys.RHR]?.value }, higherIsBetter = false) { "%.0f".format(it) to "bpm" }
                     KeyStatDivider()
+                    KeyStat("Respiratory rate", today[MetricKeys.RESP_RATE]?.value, baseline.mapNotNull { it.second[MetricKeys.RESP_RATE]?.value }, higherIsBetter = false) { "%.1f".format(it) to "rpm" }
+                    KeyStatDivider()
                     KeyStat("Hours of sleep", today[MetricKeys.SLEEP_ASLEEP_MS]?.value, baseline.mapNotNull { it.second[MetricKeys.SLEEP_ASLEEP_MS]?.value }, higherIsBetter = true) { fmtDuration(it) to "" }
                     KeyStatDivider()
                     KeyStat("Sleep performance", sleep, baseline.mapNotNull { it.second[MetricKeys.SLEEP_PERFORMANCE]?.value }, higherIsBetter = true) { "%.0f".format(it * 100) to "%" }
@@ -194,14 +196,19 @@ fun RecoveryScreen() {
                 Baseline("28-day average", baseline.mapNotNull { it.second[MetricKeys.HRV_RMSSD]?.value }) { "%.0f ms".format(it) }
                 MetricRow("Resting heart rate", today[MetricKeys.RHR]) { "%.0f bpm".format(it) }
                 Baseline("28-day average", baseline.mapNotNull { it.second[MetricKeys.RHR]?.value }) { "%.0f bpm".format(it) }
+                MetricRow("Respiratory rate", today[MetricKeys.RESP_RATE]) { "%.1f /min".format(it) }
+                Baseline("28-day average", baseline.mapNotNull { it.second[MetricKeys.RESP_RATE]?.value }) { "%.1f /min".format(it) }
                 MetricRow("Sleep performance", today[MetricKeys.SLEEP_PERFORMANCE]) { "%.0f%%".format(it * 100) }
             }
         }
         History("Recovery, last 14 days", days.take(14), MetricKeys.RECOVERY, BloopColors.Recovery, 100.0, colorOf = ::recoveryColor,
             selected = pick.picked, onPick = pick::open) { "%.0f%%".format(it) }
         History("HRV, last 14 days", days.take(14), MetricKeys.HRV_RMSSD, BloopColors.Recovery, null, selected = pick.picked, onPick = pick::open) { "%.0f ms".format(it) }
-        InfoCard("How recovery works", "Last night's HRV (ln RMSSD) and resting heart rate as z-scores against your previous 28 days, plus sleep performance, " +
-            "mapped to 1–99 %. 50 % is a typical night for you. Shown once ${RecoveryModel.MIN_NIGHTS} nights have HRV and resting HR.")
+        InfoCard("How recovery works", "Built from the same inputs as WHOOP's: last night's HRV, resting heart rate and respiratory rate, each compared " +
+            "with your previous 28 days, plus sleep performance. HRV counts most (60 %), then resting heart rate (25 %), sleep (15 %) and breathing (10 %), " +
+            "mapped to 1–99 %; 50 % is a typical night for you. HRV and resting heart rate are measured like WHOOP's: 5-minute windows every 30 seconds " +
+            "through your sleep, awake periods left out, with calm (deep-sleep-like) and later windows counting more. Breathing comes from the rhythm " +
+            "it puts into your heartbeat. Shown once ${RecoveryModel.MIN_NIGHTS} nights have HRV and resting HR.")
     }
 }
 
@@ -219,10 +226,13 @@ fun SleepScreen() {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 MetricRow("Asleep", today[MetricKeys.SLEEP_ASLEEP_MS]) { fmtDuration(it) }
                 MetricRow("Awake during the night", today[MetricKeys.SLEEP_AWAKE_MS]) { fmtDuration(it) }
+                MetricRow("Disturbances", today[MetricKeys.SLEEP_DISTURBANCES]) { "%.0f".format(it) }
                 MetricRow("Fell asleep", today[MetricKeys.SLEEP_START]) { fmtClock(it) }
                 MetricRow("Woke up", today[MetricKeys.SLEEP_END]) { fmtClock(it) }
                 val asleep = today[MetricKeys.SLEEP_ASLEEP_MS]?.value; val awake = today[MetricKeys.SLEEP_AWAKE_MS]?.value
                 Row2("Efficiency", if (asleep != null && awake != null && asleep + awake > 0) "%.0f%%".format(100 * asleep / (asleep + awake)) else "—")
+                MetricRow("Sleep needed", today[MetricKeys.SLEEP_NEED_MS]) { fmtDuration(it) }
+                MetricRow("Respiratory rate", today[MetricKeys.RESP_RATE]) { "%.1f /min".format(it) }
             }
         }
         SleepDebtCard(days, pick)
@@ -237,9 +247,14 @@ fun SleepScreen() {
             "over the last ${SleepConsistency.WINDOW_DAYS} days. Each minute of a day is compared with the same minute 24 hours earlier, and the share that " +
             "match is put on the Sleep Regularity Index scale: same bedtime and wake time every day = 100 %, random sleep times = 0 %. " +
             "85 %+ is optimal, 70–84 % sufficient, under 70 % poor. Only back-to-back nights are compared.")
-        InfoCard("How sleep is detected", "From wrist motion (arm-angle method of van Hees et al.): the longest quiet period between 18:00 and 14:00, " +
-            "with asleep vs awake from 5-minute stillness. Times with the band off your wrist are never counted as sleep. Sleep stages are not estimated: " +
-            "a wrist band can't tell them apart reliably.")
+        InfoCard("How sleep performance works", "Like WHOOP's: mostly how much of your sleep need you got (70 %), plus efficiency, the share of the " +
+            "night you were asleep (15 %), and sleep consistency (15 %). Your need for a night is your usual need (Device → Profile) plus your sleep debt " +
+            "plus extra after a hard day (4 min per strain point above 8, up to 50 min).")
+        InfoCard("How sleep is detected", "The sleep period comes from wrist motion (arm-angle method of van Hees et al.): the longest quiet period " +
+            "between 18:00 and 14:00. Inside it, like WHOOP, every 30 seconds is scored from movement and heart rate together: you're awake when your " +
+            "arm moves and your heart rate rises above its sleeping level, or when you keep moving for 2 minutes. Turning over with a steady heart rate " +
+            "stays asleep. Each awake bout is a disturbance. Times with the band off your wrist are never counted as sleep. Light, deep and REM stages are " +
+            "not estimated: a wrist band can't tell them apart reliably.")
     }
 }
 

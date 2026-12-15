@@ -9,7 +9,10 @@ import dev.whoop4.bloop.analytics.NightAnalyzer
 import dev.whoop4.bloop.analytics.NightValues
 import dev.whoop4.bloop.analytics.Recovery
 import dev.whoop4.bloop.analytics.RrPoint
+import dev.whoop4.bloop.analytics.SleepConsistency
+import dev.whoop4.bloop.analytics.SleepDebt
 import dev.whoop4.bloop.analytics.SleepDetector
+import dev.whoop4.bloop.analytics.SleepPerformance
 import dev.whoop4.bloop.analytics.SleepState
 import dev.whoop4.bloop.analytics.Strain
 import dev.whoop4.bloop.analytics.valueOrNull
@@ -34,6 +37,11 @@ object MetricKeys {
     const val SLEEP_ASLEEP_MS = "sleep_asleep_ms"
     const val SLEEP_AWAKE_MS = "sleep_awake_ms"
     const val SLEEP_PERFORMANCE = "sleep_performance" // 0..1
+    const val SLEEP_NEED_MS = "sleep_need_ms"         // need for that night: usual + debt + strain
+    const val SLEEP_EFFICIENCY = "sleep_efficiency"   // 0..1, asleep ÷ sleep period
+    const val SLEEP_CONSISTENCY = "sleep_consistency" // 0..100, as used in sleep performance
+    const val SLEEP_DISTURBANCES = "sleep_disturbances"
+    const val RESP_RATE = "resp_rate"                 // breaths per minute during sleep
     const val HRV_RMSSD = "hrv_rmssd_ms"
     const val HRV_LN_RMSSD = "hrv_ln_rmssd"
     const val RHR = "resting_hr"
@@ -107,8 +115,27 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
             is Metric.Missing -> Unit
         }
 
-        // ---- night
-        val night = NightAnalyzer.analyze(hr, rr, nightFrom, nightTo, (settings.sleepNeedHours * 3_600_000).toLong())
+        // ---- the previous 28 nights, for sleep need, consistency and the recovery baseline
+        val history = db.metrics().between(device, day.minusDays(Recovery.BASELINE_DAYS.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(), dayStart)
+            .groupBy { it.periodStartUtcMs to it.key }.map { (_, v) -> v.maxBy { it.computedAtUtcMs } }
+        val byDay = history.groupBy { Instant.ofEpochMilli(it.periodStartUtcMs).atZone(zone).toLocalDate().toEpochDay() }
+        fun past(d: LocalDate, k: String) = byDay[d.toEpochDay()]?.firstOrNull { it.key == k }?.value
+
+        // ---- night. Sleep need (WHOOP-style): usual need + sleep debt before this night + extra after a hard day.
+        val baseNeed = (settings.sleepNeedHours * 3_600_000).toLong()
+        val asleepBefore = (1L..SleepDebt.WINDOW_NIGHTS.toLong()).mapNotNull { b -> val d = day.minusDays(b); past(d, MetricKeys.SLEEP_ASLEEP_MS)?.let { d to it.toLong() } }.toMap()
+        val debtBefore = SleepDebt.compute(asleepBefore, day.minusDays(1), baseNeed).debtMs
+        val needMs = SleepPerformance.needMs(baseNeed, debtBefore, past(day.minusDays(1), MetricKeys.STRAIN))
+        val analysed = NightAnalyzer.analyze(hr, rr, nightFrom, nightTo, needMs)
+        val consistency = analysed.sleep.valueOrNull?.let { tonight ->
+            val nights = (1L until SleepConsistency.WINDOW_DAYS.toLong()).mapNotNull { b ->
+                val d = day.minusDays(b)
+                val s = past(d, MetricKeys.SLEEP_START); val e = past(d, MetricKeys.SLEEP_END)
+                if (s != null && e != null) d to SleepConsistency.Night(s.toLong(), e.toLong()) else null
+            }.toMap() + (day to SleepConsistency.Night(tonight.startMs, tonight.endMs))
+            SleepConsistency.score(nights, day, zone)?.score
+        }
+        val night = analysed.copy(performance = SleepPerformance.of(analysed.sleep, needMs, consistency))
         val sleep = night.sleep
         val nightSamples = hr.count { it.tsMs < nightTo }
         val fmt = { ms: Long -> Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().withSecond(0).withNano(0).toString() }
@@ -118,7 +145,9 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
                 is Metric.Missing -> "none: ${sleep.reason}"
                 else -> "?"
             } + ", HRV ${night.hrv.valueOrNull?.rmssdMs?.let { "%.0f ms".format(it) } ?: (night.hrv as? Metric.Missing)?.reason}" +
-            ", RHR ${night.restingHr.valueOrNull?.bpm?.let { "%.0f".format(it) } ?: (night.restingHr as? Metric.Missing)?.reason}")
+            ", RHR ${night.restingHr.valueOrNull?.bpm?.let { "%.0f".format(it) } ?: (night.restingHr as? Metric.Missing)?.reason}" +
+            ", breathing ${night.respiratoryRate.valueOrNull?.let { "%.1f".format(it) } ?: (night.respiratoryRate as? Metric.Missing)?.reason}" +
+            ", need ${needMs / 60_000} min, consistency ${consistency?.let { "%.0f".format(it) } ?: "-"}")
         if (sleep is Metric.Missing) _sleepReasons.value = _sleepReasons.value + (day to sleep.reason)
         if (sleep is Metric.Estimated) {
             val s = sleep.value
@@ -126,7 +155,12 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
             put(MetricKeys.SLEEP_END, s.endMs.toDouble(), MetricKind.ESTIMATED, sleep.method, sleep.confidence)
             put(MetricKeys.SLEEP_ASLEEP_MS, s.asleepMs.toDouble(), MetricKind.ESTIMATED, sleep.method, sleep.confidence)
             put(MetricKeys.SLEEP_AWAKE_MS, s.awakeMs.toDouble(), MetricKind.ESTIMATED, sleep.method, sleep.confidence)
+            put(MetricKeys.SLEEP_EFFICIENCY, s.efficiency, MetricKind.ESTIMATED, sleep.method, sleep.confidence)
+            put(MetricKeys.SLEEP_DISTURBANCES, s.disturbances.toDouble(), MetricKind.ESTIMATED, sleep.method, sleep.confidence)
+            put(MetricKeys.SLEEP_NEED_MS, needMs.toDouble(), MetricKind.DERIVED, "need+debt+strain", null)
+            consistency?.let { put(MetricKeys.SLEEP_CONSISTENCY, it, MetricKind.DERIVED, "sri-4-days", null) }
         }
+        putMetric(MetricKeys.RESP_RATE, night.respiratoryRate)
         putMetric(MetricKeys.SLEEP_PERFORMANCE, night.performance)
         when (val h = night.hrv) {
             is Metric.Derived -> {
@@ -138,14 +172,12 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         (night.restingHr as? Metric.Derived)?.let { put(MetricKeys.RHR, it.value.bpm, MetricKind.DERIVED, it.method, it.confidence) }
 
         // ---- recovery, against the stored previous 28 nights
-        val history = db.metrics().between(device, day.minusDays(Recovery.BASELINE_DAYS.toLong()).atStartOfDay(zone).toInstant().toEpochMilli(), dayStart)
-            .groupBy { it.periodStartUtcMs to it.key }.map { (_, v) -> v.maxBy { it.computedAtUtcMs } }
-        val byDay = history.groupBy { Instant.ofEpochMilli(it.periodStartUtcMs).atZone(zone).toLocalDate().toEpochDay() }
         val nights = byDay.map { (d, vs) ->
             fun v(k: String) = vs.firstOrNull { it.key == k }?.value
-            NightValues(d, v(MetricKeys.HRV_LN_RMSSD), v(MetricKeys.RHR), v(MetricKeys.SLEEP_PERFORMANCE))
+            NightValues(d, v(MetricKeys.HRV_LN_RMSSD), v(MetricKeys.RHR), v(MetricKeys.SLEEP_PERFORMANCE), v(MetricKeys.RESP_RATE))
         }
-        val tonight = NightValues(day.toEpochDay(), night.hrv.valueOrNull?.lnRmssd, night.restingHr.valueOrNull?.bpm, night.performance.valueOrNull)
+        val tonight = NightValues(day.toEpochDay(), night.hrv.valueOrNull?.lnRmssd, night.restingHr.valueOrNull?.bpm, night.performance.valueOrNull,
+            night.respiratoryRate.valueOrNull)
         val recovery = Recovery.of(tonight, nights, (night.hrv as? Metric.Derived)?.confidence ?: 0.0)
         (recovery as? Metric.Estimated)?.let { put(MetricKeys.RECOVERY, it.value.score, MetricKind.ESTIMATED, it.method, it.confidence) }
 
@@ -185,7 +217,7 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
 
         val coverage = dayHr.size / ((minOf(dayEnd, now) - dayStart).coerceAtLeast(1) / 1000.0)
         db.withTransaction {
-            db.sleep().deleteOverlapping(device, SleepDetector.METHOD, nightFrom, nightTo)
+            db.sleep().deleteOverlappingAnyMethod(device, nightFrom, nightTo)   // also results of older methods
             if (sleep is Metric.Estimated) {
                 val s = sleep.value
                 val id = db.sleep().upsertSession(SleepSessionEntity(

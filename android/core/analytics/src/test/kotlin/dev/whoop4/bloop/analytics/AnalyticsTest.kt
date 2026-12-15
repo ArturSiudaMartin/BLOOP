@@ -120,13 +120,41 @@ class HrvTest {
     }
 
     @Test fun missingWithoutRr() = assertTrue(Hrv.nightly(emptyList(), 0, HOUR) is Metric.Missing)
+
+    @Test fun awakePeriodsAreLeftOut() {
+        // ±40 ms all night except a 20-min stretch of ±10 ms marked awake: it must not pull HRV down.
+        val rr = (0 until 4 * 3600).map { s ->
+            val a = if (s in 3600 until 4800) 10.0 else 40.0
+            RrPoint(s * 1000L, 1000 + a * (if (s % 2 == 0) 1 else -1))
+        }
+        val h = Hrv.nightly(rr, 0, 4 * HOUR, wake = listOf(3600_000L to 4800_000L)) as Metric.Derived
+        assertEquals(80.0, h.value.rmssdMs, 1.0)
+    }
+
+    @Test fun laterAndCalmerWindowsCountMore() {
+        // First half RMSSD 40, second half 80: weighted toward the later half.
+        val rr = (0 until 4 * 3600).map { s ->
+            val a = if (s < 2 * 3600) 20.0 else 40.0
+            RrPoint(s * 1000L, 1000 + a * (if (s % 2 == 0) 1 else -1))
+        }
+        val h = Hrv.nightly(rr, 0, 4 * HOUR) as Metric.Derived
+        assertTrue("${h.value.rmssdMs} > 60", h.value.rmssdMs > 60)
+    }
 }
 
 class RestingHrTest {
-    @Test fun lowestFiveMinuteMean() {
+    @Test fun weightedTowardCalmWindows() {
+        // 10 calm minutes at 48 in an hour at 60: a weighted average, pulled toward the calm part (not the minimum).
         val pts = (0 until 3600).map { s -> HrPoint(s * 1000L, if (s in 1200 until 1800) 48 else 60) }
         val r = RestingHr.during(pts, 0, HOUR) as Metric.Derived
-        assertEquals(48.0, r.value.bpm, 1e-9)
+        val plain = pts.map { it.hr }.average()
+        assertTrue("${r.value.bpm} between 48 and the plain mean $plain", r.value.bpm > 48.5 && r.value.bpm < plain)
+    }
+
+    @Test fun awakeWindowsLeftOut() {
+        val pts = (0 until 3600).map { s -> HrPoint(s * 1000L, if (s in 1200 until 1800) 90 else 50) }
+        val r = RestingHr.during(pts, 0, HOUR, wake = listOf(1200_000L to 1800_000L)) as Metric.Derived
+        assertEquals(50.0, r.value.bpm, 0.5)
     }
 
     @Test fun needsCoverage() {
@@ -172,10 +200,59 @@ class SleepTest {
 
     @Test fun noDataIsMissing() = assertTrue(SleepDetector.detect(emptyList(), 0, 20 * HOUR) is Metric.Missing)
 
+    @Test fun turningOverWithSteadyHeartRateIsNotWake() {
+        // Posture changes during sleep (about once an hour) with no heart-rate rise must not add awake time
+        // beyond the real 20-minute awakening.
+        val n = SyntheticNight(seed = 3)
+        val s = (SleepDetector.detect(n.hr, n.from, n.to) as Metric.Estimated).value
+        val trueAwake = n.wakeEnd - n.wakeStart
+        assertTrue("awake ${s.awakeMs / MIN} min vs true ${trueAwake / MIN}", s.awakeMs <= trueAwake + 5 * MIN)
+        assertTrue("disturbances ${s.disturbances}", s.disturbances in 1..2)
+    }
+
+    @Test fun movingWithHeartRateRiseIsWake() {
+        // A 3-minute arousal (movement + HR +20) in the middle of the night is a disturbance.
+        val n = SyntheticNight(seed = 4)
+        val t0 = 7 * HOUR; val t1 = t0 + 3 * MIN
+        val hr = n.hr.map { p -> if (p.tsMs in t0 until t1) p.copy(hr = p.hr + 20, ax = -p.ax!!, az = -p.az!!) else p }
+        val s = (SleepDetector.detect(hr, n.from, n.to) as Metric.Estimated).value
+        assertTrue(s.segments.any { it.state == SleepState.WAKE && it.startMs < t1 && it.endMs > t0 })
+    }
+
     @Test fun performance() {
         val n = SyntheticNight()
         val p = SleepPerformance.of(SleepDetector.detect(n.hr, n.from, n.to), 8 * HOUR) as Metric.Estimated
         assertTrue(p.value in 0.85..1.0)
+    }
+}
+
+class RespiratoryRateTest {
+    @Test fun findsBreathingFromHeartbeatRhythm() {
+        // RR oscillating at 0.25 Hz (15 breaths/min), sampled once a second for an hour.
+        val rr = (0 until 3600).map { s -> RrPoint(s * 1000L, 1000 + 40 * sin(2 * Math.PI * 0.25 * s)) }
+        val r = RespiratoryRate.during(rr, 0, HOUR) as Metric.Derived
+        assertEquals(15.0, r.value, 0.6)
+    }
+
+    @Test fun noRhythmIsMissing() {
+        val rnd = Random(7)
+        val rr = (0 until 3600).map { s -> RrPoint(s * 1000L, 1000 + rnd.nextDouble(-3.0, 3.0)) }
+        assertTrue(RespiratoryRate.during(rr, 0, HOUR) is Metric.Missing)
+    }
+}
+
+class SleepPerformanceTest {
+    @Test fun needAddsDebtAndStrain() {
+        assertEquals(8 * HOUR + 30 * MIN, SleepPerformance.needMs(8 * HOUR, 30 * MIN, 5.0))
+        assertEquals(8 * HOUR + 40 * MIN, SleepPerformance.needMs(8 * HOUR, 0, 18.0))
+        assertEquals(8 * HOUR + 50 * MIN, SleepPerformance.needMs(8 * HOUR, 0, 21.0))
+    }
+
+    @Test fun consistencyCounts() {
+        val sleep = SleepDetector.detect(SyntheticNight().hr, 0, 20 * HOUR)
+        val good = SleepPerformance.of(sleep, 8 * HOUR, 95.0).valueOrNull!!
+        val poor = SleepPerformance.of(sleep, 8 * HOUR, 40.0).valueOrNull!!
+        assertTrue(good > poor)
     }
 }
 
@@ -185,6 +262,7 @@ class NightAnalyzerTest {
         val a = NightAnalyzer.analyze(n.hr, n.rr, n.from, n.to, 8 * HOUR)
         assertEquals(80.0, a.hrv.valueOrNull!!.rmssdMs, 1.0)
         assertTrue(a.restingHr.valueOrNull!!.bpm in 50.0..52.0)
+        assertTrue("disturbances ${a.sleep.valueOrNull!!.disturbances}", a.sleep.valueOrNull!!.disturbances >= 1)
     }
 }
 

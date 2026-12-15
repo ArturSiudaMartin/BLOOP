@@ -168,6 +168,10 @@ interface SleepDao {
     @Query("DELETE FROM sleep_session WHERE deviceAddress = :device AND method = :method AND endUtcMs > :fromUtcMs AND startUtcMs < :toUtcMs")
     suspend fun deleteOverlapping(device: String, method: String, fromUtcMs: Long, toUtcMs: Long): Int
 
+    /** As [deleteOverlapping] for every method, so a night recomputed with a new method leaves no old copy. */
+    @Query("DELETE FROM sleep_session WHERE deviceAddress = :device AND endUtcMs > :fromUtcMs AND startUtcMs < :toUtcMs")
+    suspend fun deleteOverlappingAnyMethod(device: String, fromUtcMs: Long, toUtcMs: Long): Int
+
     @Query("SELECT * FROM sleep_session WHERE deviceAddress = :device ORDER BY startUtcMs DESC LIMIT :limit")
     fun observeRecent(device: String, limit: Int): Flow<List<SleepSessionEntity>>
 

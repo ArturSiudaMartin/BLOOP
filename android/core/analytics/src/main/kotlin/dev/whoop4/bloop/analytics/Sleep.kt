@@ -17,6 +17,8 @@ data class SleepResult(
     val segments: List<SleepSegment>,
     /** Fraction of the sleep period with motion data. */
     val coverage: Double,
+    /** Wake bouts between falling asleep and final waking (WHOOP calls these disturbances). */
+    val disturbances: Int = segments.count { it.state == SleepState.WAKE },
 ) {
     val inBedMs: Long get() = endMs - startMs
     val efficiency: Double get() = if (inBedMs == 0L) 0.0 else asleepMs.toDouble() / inBedMs
@@ -28,20 +30,33 @@ data class SleepResult(
  *    absolute change between epochs; 5-minute rolling median; threshold = 10th percentile × 15 (bounded to
  *    0.13–0.50°); quiet blocks longer than 30 min, joined across gaps shorter than 60 min; the longest
  *    block is the main sleep period.
- *  - **Sleep vs wake inside it** (2015, PLoS ONE 10:e0142533): asleep where the arm angle changes by no more
- *    than 5° for at least 5 minutes; everything else is wake.
+ *  - **Sleep vs wake inside it**, scored like WHOOP's (which stages sleep from heart rate, HRV and motion in
+ *    30-second epochs): an epoch is awake when the arm moves (angle change > 5° between 5-s samples) *and* heart
+ *    rate rises above the local sleeping level (30th percentile of the surrounding ±30 min, + max(6 bpm, 10 %))
+ *    in that epoch or the next one. Moving for 2 minutes or more is awake even without a rise, and so is any
+ *    movement in an epoch without heart rate. A posture change with a steady heart rate stays asleep. Sleep
+ *    of under a minute between two awake epochs is joined into the wake bout.
  * Only the angle is used, so the accelerometer's unit does not matter. Seconds without a band sample
  * (off the wrist, or HR = 0 records, which are not stored) count as missing, never as quiet.
- * This is an estimate; sleep stages are not attempted (plan §3: low accuracy, deferred).
+ * This is an estimate; light / deep / REM stages are not attempted.
  */
 object SleepDetector {
-    const val METHOD = "vanhees-hdcza-v1"
+    const val METHOD = "hdcza+hr-wake-v2"
+    /** Sleep/wake scoring epoch, as in polysomnography and WHOOP. */
+    const val WAKE_EPOCH_MS = 30_000L
+    private const val PER_WAKE_EPOCH = (WAKE_EPOCH_MS / 5_000L).toInt()
+    private const val MOVE_DEG = 5.0
+    private const val HR_RISE_MIN_BPM = 6.0
+    private const val HR_RISE_FRAC = 0.10
+    private const val HR_BASE_HALF = 60            // ±30 min of 30-s epochs
+    private const val HR_BASE_PCT = 30.0
+    private const val SUSTAINED_MOVE_EPOCHS = 4    // 2 min of movement = awake
+    private const val MIN_SLEEP_BETWEEN_WAKE = 2   // shorter sleep between wake epochs is joined into the bout
+    private const val MAX_BRIDGE_WAKE_EPOCHS = 30  // 15 min
     const val EPOCH_MS = 5_000L
     private const val ROLL_EPOCHS = 60          // 5 min
     private const val MIN_BLOCK_MS = 30 * 60_000L
     private const val MAX_GAP_MS = 60 * 60_000L
-    private const val SIB_DEG = 5.0
-    private const val SIB_EPOCHS = 60           // 5 min
     /** Data gaps up to this long between quiet/asleep epochs are bridged (bands drop records now and then). */
     private const val MAX_BRIDGE_EPOCHS = 180   // 15 min
     private const val MIN_ROLL_VALUES = 10
@@ -53,8 +68,10 @@ object SleepDetector {
 
         // Arm angle per epoch (median of the samples in it), NaN where there is no data.
         val buckets = arrayOfNulls<MutableList<Double>>(n)
+        val hrSum = DoubleArray(n); val hrN = IntArray(n)
         for (p in hr) {
             if (p.tsMs < fromMs || p.tsMs >= toMs) continue
+            if (p.hr in 25..220) { val k = ((p.tsMs - fromMs) / EPOCH_MS).toInt(); hrSum[k] += p.hr; hrN[k]++ }
             val ax = p.ax ?: continue; val ay = p.ay ?: continue; val az = p.az ?: continue
             val h = sqrt((ax * ax + ay * ay).toDouble())
             if (h == 0.0 && az == 0f) continue
@@ -93,14 +110,40 @@ object SleepDetector {
         val (spStart, spEnd) = joined.maxBy { it.second - it.first }
         if ((spEnd - spStart) * EPOCH_MS < MIN_SLEEP_PERIOD_MS) return Metric.Missing("longest rest period is under 2 hours")
 
-        // Sustained inactivity bouts inside the sleep period.
-        val asleep = BooleanArray(n)
-        for ((a, b) in runs(n) { it in spStart until spEnd && !diff[it].isNaN() && diff[it] <= SIB_DEG }) {
-            if (b - a >= SIB_EPOCHS) for (i in a until b) asleep[i] = true
+        // Sleep vs wake inside the sleep period, in 30-s epochs: movement together with a heart-rate rise.
+        val m = ((spEnd - spStart) + PER_WAKE_EPOCH - 1) / PER_WAKE_EPOCH
+        val moved = BooleanArray(m); val hasData = BooleanArray(m); val epochHr = DoubleArray(m) { Double.NaN }
+        for (k in 0 until m) {
+            var sum = 0.0; var cnt = 0
+            for (i in spStart + k * PER_WAKE_EPOCH until minOf(spEnd, spStart + (k + 1) * PER_WAKE_EPOCH)) {
+                if (!diff[i].isNaN()) { hasData[k] = true; if (diff[i] > MOVE_DEG) moved[k] = true }
+                sum += hrSum[i]; cnt += hrN[i]
+            }
+            if (cnt > 0) epochHr[k] = sum / cnt
         }
-        // Missing data between two sleep bouts is still sleep (the band dropped records, the wearer didn't wake).
-        val bridged = bridgeGaps(asleep, BooleanArray(n) { diff[it].isNaN() })
-        for (k in spStart until spEnd) asleep[k] = bridged[k]
+        val hrBase = DoubleArray(m) { k ->
+            val vals = (maxOf(0, k - HR_BASE_HALF) until minOf(m, k + HR_BASE_HALF + 1)).map { epochHr[it] }.filter { !it.isNaN() }
+            if (vals.size >= 10) percentile(vals, HR_BASE_PCT) else Double.NaN
+        }
+        val hrUp = BooleanArray(m) { k ->
+            !epochHr[k].isNaN() && !hrBase[k].isNaN() && epochHr[k] > hrBase[k] + maxOf(HR_RISE_MIN_BPM, HR_RISE_FRAC * hrBase[k])
+        }
+        val wake = BooleanArray(m) { k ->
+            moved[k] && ((hrUp[k] || (k + 1 < m && hrUp[k + 1])) || epochHr[k].isNaN())
+        }
+        for ((a, b) in runs(m) { moved[it] }) if (b - a >= SUSTAINED_MOVE_EPOCHS) for (k in a until b) wake[k] = true
+        // Epochs without data: sleep when sleep on both sides and the gap is short (dropped records), else wake.
+        val asleepE = BooleanArray(m) { hasData[it] && !wake[it] }
+        val bridgedE = bridgeGaps(asleepE, BooleanArray(m) { !hasData[it] }, MAX_BRIDGE_WAKE_EPOCHS)
+        // Brief sleep between two wake epochs belongs to the wake bout.
+        for ((a, b) in runs(m) { bridgedE[it] }) if (a > 0 && b < m && b - a < MIN_SLEEP_BETWEEN_WAKE) for (k in a until b) bridgedE[k] = false
+        val asleep = BooleanArray(n)
+        for (i in spStart until spEnd) asleep[i] = bridgedE[(i - spStart) / PER_WAKE_EPOCH]
+        // Sleep can't start before the first or run past the last motion sample of the period (30-s rounding).
+        val firstData = (spStart until spEnd).firstOrNull { !diff[it].isNaN() } ?: spStart
+        val lastData = (spStart until spEnd).lastOrNull { !diff[it].isNaN() } ?: (spEnd - 1)
+        for (i in spStart until firstData) asleep[i] = false
+        for (i in lastData + 1 until spEnd) asleep[i] = false
         val segments = mutableListOf<SleepSegment>()
         var i = spStart
         while (i < spEnd) {
@@ -124,14 +167,14 @@ object SleepDetector {
     }
 
     /** Sets runs of [missing] epochs (≤ [MAX_BRIDGE_EPOCHS]) to true when [flags] is true on both sides. */
-    private fun bridgeGaps(flags: BooleanArray, missing: BooleanArray): BooleanArray {
+    private fun bridgeGaps(flags: BooleanArray, missing: BooleanArray, maxGap: Int = MAX_BRIDGE_EPOCHS): BooleanArray {
         val out = flags.copyOf()
         var i = 0
         while (i < flags.size) {
             if (!missing[i]) { i++; continue }
             var j = i
             while (j < flags.size && missing[j]) j++
-            if (i > 0 && j < flags.size && flags[i - 1] && flags[j] && j - i <= MAX_BRIDGE_EPOCHS) for (k in i until j) out[k] = true
+            if (i > 0 && j < flags.size && flags[i - 1] && flags[j] && j - i <= maxGap) for (k in i until j) out[k] = true
             i = j
         }
         return out
@@ -152,12 +195,35 @@ object SleepDetector {
     }
 }
 
-/** Sleep performance = time asleep ÷ the user's sleep need. */
+/**
+ * Sleep performance, WHOOP-style: mostly sufficiency (time asleep ÷ tonight's sleep need, where the need already
+ * includes sleep debt and the previous day's strain), plus sleep efficiency (asleep ÷ the sleep period) and sleep
+ * consistency. WHOOP doesn't publish its weights; Bloop uses 70 / 15 / 15 (85 / 15 without consistency).
+ */
 object SleepPerformance {
-    const val METHOD = "asleep-over-need-v1"
-    fun of(sleep: Metric<SleepResult>, needMs: Long): Metric<Double> = when (sleep) {
-        is Metric.Estimated -> Metric.Estimated((sleep.value.asleepMs.toDouble() / needMs).coerceAtMost(1.0), METHOD, sleep.confidence)
+    const val METHOD = "sufficiency-efficiency-consistency-v2"
+    const val W_SUFFICIENCY = 0.70
+    const val W_EFFICIENCY = 0.15
+    const val W_CONSISTENCY = 0.15
+
+    fun of(sleep: Metric<SleepResult>, needMs: Long, consistencyPct: Double? = null): Metric<Double> = when (sleep) {
+        is Metric.Estimated -> {
+            val sufficiency = (sleep.value.asleepMs.toDouble() / needMs).coerceIn(0.0, 1.0)
+            var sum = W_SUFFICIENCY * sufficiency + W_EFFICIENCY * sleep.value.efficiency.coerceIn(0.0, 1.0)
+            var w = W_SUFFICIENCY + W_EFFICIENCY
+            consistencyPct?.let { sum += W_CONSISTENCY * (it / 100).coerceIn(0.0, 1.0); w += W_CONSISTENCY }
+            Metric.Estimated(sum / w, METHOD, sleep.confidence)
+        }
         is Metric.Missing -> sleep
         else -> Metric.Missing("unsupported sleep input")
+    }
+
+    /**
+     * Tonight's sleep need: the usual need plus sleep debt plus extra after a hard day (WHOOP raises the need with
+     * strain): 4 min per strain point above 8, at most 50 min.
+     */
+    fun needMs(baseNeedMs: Long, debtMs: Long, previousDayStrain: Double?): Long {
+        val strainExtra = previousDayStrain?.let { ((it - 8.0) * 4 * 60_000).coerceIn(0.0, 50.0 * 60_000) } ?: 0.0
+        return baseNeedMs + debtMs + strainExtra.toLong()
     }
 }
