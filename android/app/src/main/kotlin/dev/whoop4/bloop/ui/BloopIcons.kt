@@ -28,6 +28,8 @@ object BloopIcons {
     /** Points down; rotated 180° when a section is open. */
     val Chevron = icon("chevron", "M6,9 L12,15 L18,9")
     val Calendar = icon("calendar", "M4,6 H20 V20 H4 Z", "M4,10 H20", "M8,3 V7", "M16,3 V7")
+    /** An alarm clock: a face with hands and two bells. */
+    val Alarm = icon("alarm", "M12,6 A7,7 0 1,1 11.99,6", "M12,9.5 V13 L14.5,14.5", "M3.5,6.5 L6.5,3.5", "M20.5,6.5 L17.5,3.5")
     val Close = icon("close", "M6,6 L18,18", "M18,6 L6,18")
     val Play = icon("play", "M8,5 L19,12 L8,19 Z")
     val Stop = icon("stop", "M7,7 H17 V17 H7 Z")

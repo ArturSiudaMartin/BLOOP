@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Icon
 import dev.whoop4.bloop.analytics.Recovery as RecoveryModel
 import dev.whoop4.bloop.analytics.HrPoint
 import dev.whoop4.bloop.analytics.SleepConsistency
@@ -188,6 +189,9 @@ fun RecoveryScreen() {
         pick.Banner()
         val rec = today[MetricKeys.RECOVERY]?.value
         BigRing("Recovery", recoveryColor(rec), rec?.let { it / 100 }, rec?.let { "%.0f%%".format(it) })
+        History("Recovery, last 14 days", days.take(14), MetricKeys.RECOVERY, BloopColors.Recovery, 100.0, colorOf = ::recoveryColor,
+            selected = pick.picked, onPick = pick::open) { "%.0f%%".format(it) }
+        History("HRV, last 14 days", days.take(14), MetricKeys.HRV_RMSSD, BloopColors.Recovery, null, selected = pick.picked, onPick = pick::open) { "%.0f ms".format(it) }
         rec?.let { AccentCard(recoveryColor(it)) { Text(recoveryMeaning(it), style = MaterialTheme.typography.bodyMedium) } }
         if (today[MetricKeys.RECOVERY] == null && pick.isToday) CalibratingNote(nightsWithBaseline(days))
         CardBox(Modifier.fillMaxWidth()) {
@@ -201,9 +205,6 @@ fun RecoveryScreen() {
                 MetricRow("Sleep performance", today[MetricKeys.SLEEP_PERFORMANCE]) { "%.0f%%".format(it * 100) }
             }
         }
-        History("Recovery, last 14 days", days.take(14), MetricKeys.RECOVERY, BloopColors.Recovery, 100.0, colorOf = ::recoveryColor,
-            selected = pick.picked, onPick = pick::open) { "%.0f%%".format(it) }
-        History("HRV, last 14 days", days.take(14), MetricKeys.HRV_RMSSD, BloopColors.Recovery, null, selected = pick.picked, onPick = pick::open) { "%.0f ms".format(it) }
         InfoCard("How recovery works", "Built from the same inputs as WHOOP's: last night's HRV, resting heart rate and respiratory rate, each compared " +
             "with your previous 28 days, plus sleep performance. HRV counts most (60 %), then resting heart rate (25 %), sleep (15 %) and breathing (10 %), " +
             "mapped to 1–99 %; 50 % is a typical night for you. HRV and resting heart rate are measured like WHOOP's: 5-minute windows every 30 seconds " +
@@ -220,7 +221,8 @@ fun SleepScreen() {
     Page(pick.scroll) {
         pick.Banner()
         BigRing("Sleep performance", BloopColors.Sleep, today[MetricKeys.SLEEP_PERFORMANCE]?.value, today[MetricKeys.SLEEP_PERFORMANCE]?.let { "%.0f%%".format(it.value * 100) })
-        if (pick.isToday) LastNightData(today[MetricKeys.SLEEP_END]?.value?.toLong())
+        History("Time asleep, last 14 nights", days.take(14), MetricKeys.SLEEP_ASLEEP_MS, BloopColors.Sleep, 10 * 3_600_000.0,
+            selected = pick.picked, onPick = pick::open) { fmtDuration(it) }
         SleepHeartRateCard(today[MetricKeys.SLEEP_START]?.value?.toLong(), today[MetricKeys.SLEEP_END]?.value?.toLong())
         CardBox(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -237,9 +239,7 @@ fun SleepScreen() {
         }
         SleepDebtCard(days, pick)
         ConsistencyCard(days, pick)
-        if (pick.isToday) WakeAlarmCard()
-        History("Time asleep, last 14 nights", days.take(14), MetricKeys.SLEEP_ASLEEP_MS, BloopColors.Sleep, 10 * 3_600_000.0,
-            selected = pick.picked, onPick = pick::open) { fmtDuration(it) }
+        if (pick.isToday) LastNightData(today[MetricKeys.SLEEP_END]?.value?.toLong())
         InfoCard("How sleep debt works", "Each night you sleep less than your sleep need (Device → Profile) adds the difference to your debt, " +
             "and each night you sleep more pays it back. Debt never drops below zero: extra sleep can't be saved up for later. Only the last " +
             "${SleepDebt.WINDOW_NIGHTS} nights count, and nights without data change nothing. The need for your next sleep is your normal need plus the debt.")
@@ -271,6 +271,8 @@ fun StrainScreen() {
     Page(pick.scroll) {
         pick.Banner(dayLabel = true)
         BigRing("Strain", BloopColors.Exertion, today[MetricKeys.STRAIN]?.let { it.value / 21 }, today[MetricKeys.STRAIN]?.let { "%.1f".format(it.value) })
+        History("Strain, last 14 days", days.take(14), MetricKeys.STRAIN, BloopColors.Exertion, 21.0,
+            selected = pick.picked, onPick = pick::open) { "%.1f".format(it) }
         if (today[MetricKeys.STRAIN] == null) Text(
             "Strain needs a resting heart rate (one synced night) and either your age (Device screen → Profile) or 3 days of data.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium,
@@ -317,8 +319,6 @@ fun StrainScreen() {
                 if (pick.isToday) SecondaryButton("Recalculate today", Modifier.fillMaxWidth()) { app.recomputeToday() }
             }
         }
-        History("Strain, last 14 days", days.take(14), MetricKeys.STRAIN, BloopColors.Exertion, 21.0,
-            selected = pick.picked, onPick = pick::open) { "%.1f".format(it) }
         InfoCard("How strain works", "Every second of the day is weighted by how hard your heart works: heart-rate reserve, " +
             "(HR − resting) / (max − resting), with Banister's TRIMP weighting, so a minute near max counts about 7× a brisk walk and " +
             "sitting adds nothing. The total is mapped to 0–21 on a curve tuned to read like WHOOP's day strain: an ordinary day ≈ 6, " +
@@ -360,10 +360,11 @@ private fun LastNightData(sleepEndMs: Long?) {
         value = app.db.samples().hourlyCounts(address, SampleSource.HISTORICAL, from, to).associate { it.hour to it.n }
     }
     val reason = app.analytics.sleepReasons.collectAsState().value[today]
+    val done = latest?.let { l -> l >= to || (sleepEndMs != null && l - sleepEndMs >= 30 * 60_000L) } == true
 
-    CardBox(Modifier.fillMaxWidth()) {
+    // Folded by default; the summary says whether last night is fully downloaded.
+    Collapsible("Last night's band data", summary = if (latest == null) "No data" else if (done) "Complete" else "Incomplete") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Last night's band data", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.fillMaxWidth().height(36.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
                 var h = from / 3_600_000
                 while (h < to / 3_600_000) {
@@ -383,7 +384,7 @@ private fun LastNightData(sleepEndMs: Long?) {
             val l = latest
             val incomplete = l == null || (l < to && (sleepEndMs == null || l - sleepEndMs < 30 * 60_000L))
             if (incomplete && (l ?: 0) < System.currentTimeMillis() - 30 * 60_000L) Text(
-                "Last night is not fully downloaded yet, so sleep may be missing or too short. Run Sync now on the Device screen " +
+                "Last night is not fully downloaded yet, so sleep may be missing or too short. Run Sync now in Device settings " +
                     "and let it finish: the band sends its oldest records first.",
                 color = BloopColors.Caution, style = MaterialTheme.typography.bodyMedium,
             )
@@ -432,9 +433,10 @@ private fun SleepHeartRateCard(startMs: Long?, endMs: Long?) {
     }
 }
 
+/** The wake alarm, on its own page (opened from the alarm icon at the top). Works exactly as the old Sleep-screen card. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WakeAlarmCard() {
+fun AlarmScreen() {
     val ctx = LocalContext.current
     val app = BloopApplication.from(ctx)
     val s = app.band.status.collectAsState().value
@@ -453,19 +455,25 @@ private fun WakeAlarmCard() {
     val short = java.time.DayOfWeek.entries.map { it.getDisplayName(java.time.format.TextStyle.SHORT, locale).take(2) }
     fun hm(m: Int) = "%02d:%02d".format(m / 60, m % 60)
 
-    CardBox(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Page {
+        // ---- next buzz, and the on/off switch
+        AccentCard(if (enabled && next != null) BloopColors.Sleep else BloopColors.Outline) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Wake alarm", style = MaterialTheme.typography.titleMedium)
-                    Text(next?.let { "Next buzz: " + it.format(DateTimeFormatter.ofPattern("EEEE HH:mm")) }
-                        ?: if (enabled) "Choose at least one day" else "Off",
-                        color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+                    SectionLabel(if (enabled) "Next buzz" else "Alarm off")
+                    Text(next?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "--:--", style = MaterialTheme.typography.displayLarge,
+                        color = if (enabled && next != null) BloopColors.OnSurface else BloopColors.Muted)
+                    Text(next?.format(DateTimeFormatter.ofPattern("EEEE"))?.uppercase() ?: if (enabled) "CHOOSE AT LEAST ONE DAY" else "TURN ON TO WAKE WITH THE BAND",
+                        style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
                 }
                 Switch(enabled, onCheckedChange = { enabled = it; save() }, enabled = s.address != null,
                     colors = SwitchDefaults.colors(checkedTrackColor = BloopColors.Sleep))
             }
-            // one toggle per weekday
+        }
+
+        // ---- one toggle per weekday
+        SectionLabel("Days")
+        CardBox(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 for (d in 0 until 7) {
                     val on = days[d] != null
@@ -478,31 +486,48 @@ private fun WakeAlarmCard() {
                                 save()
                             },
                         contentAlignment = Alignment.Center,
-                    ) { Text(short[d], color = if (on) BloopColors.Background else BloopColors.Muted, style = MaterialTheme.typography.bodyMedium) }
+                    ) { Text(short[d], color = if (on) BloopColors.Background else BloopColors.Muted, style = MaterialTheme.typography.titleMedium) }
                 }
             }
-            // the time for each chosen day; tap to change it
-            for (d in 0 until 7) {
-                val m = days[d] ?: continue
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(names[d], modifier = Modifier.weight(1f), color = if (enabled) BloopColors.OnSurface else BloopColors.Muted)
-                    TextButton({ picking = d }) {
-                        Text(hm(m), style = MaterialTheme.typography.headlineMedium, color = if (enabled) BloopColors.OnSurface else BloopColors.Muted)
+        }
+
+        // ---- the time for each chosen day; tap to change it
+        if (days.any { it != null }) {
+            SectionLabel("Times")
+            CardBox(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (d in 0 until 7) {
+                        val m = days[d] ?: continue
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh)
+                                .clickable { picking = d }.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(dev.whoop4.bloop.ui.BloopIcons.Clock, contentDescription = null, tint = BloopColors.Muted, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text(names[d].uppercase(), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
+                                color = if (enabled) BloopColors.OnSurface else BloopColors.Muted)
+                            Text(hm(m), style = MaterialTheme.typography.headlineMedium, color = if (enabled) BloopColors.OnSurface else BloopColors.Muted)
+                        }
                     }
                 }
             }
-            if (days.all { it == null }) Text("Tap the days you want the band to wake you, then tap a time to change it.",
-                color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryButton(if (s.buzzing) "Buzzing…" else "Test buzz", Modifier.weight(1f), enabled = s.address != null && !s.buzzing) {
-                    BandService.ensureRunning(ctx)
-                    app.scope.launch { app.band.buzz("test") }
-                }
-                SecondaryButton("Stop buzz", Modifier.weight(1f), enabled = s.address != null) { BandService.ensureRunning(ctx); app.band.stopBuzz() }
+        } else Text("Tap the days you want the band to wake you, then tap a time to change it.",
+            color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+
+        // ---- try it
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton(if (s.buzzing) "Buzzing…" else "Test", Modifier.weight(1f), enabled = s.address != null && !s.buzzing,
+                icon = dev.whoop4.bloop.ui.BloopIcons.Play) {
+                BandService.ensureRunning(ctx)
+                app.scope.launch { app.band.buzz("test") }
             }
-            Text("At alarm time Bloop connects to the band and makes it vibrate; the phone itself makes no sound. Keep Bluetooth on " +
-                "and the phone near you. Try Test buzz first.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            SecondaryButton("Stop", Modifier.weight(1f), enabled = s.address != null, icon = dev.whoop4.bloop.ui.BloopIcons.Stop) {
+                BandService.ensureRunning(ctx); app.band.stopBuzz()
+            }
         }
+        InfoCard("How the alarm works", "At alarm time Bloop connects to the band and makes it vibrate; the phone itself makes no sound. " +
+            "Keep Bluetooth on and the phone near you. Try Test first.")
     }
 
     picking?.let { d ->

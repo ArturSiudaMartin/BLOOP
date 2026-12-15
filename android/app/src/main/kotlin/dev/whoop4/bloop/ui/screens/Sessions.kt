@@ -568,15 +568,19 @@ internal fun HrChart(hr: List<HrPoint>, from: Long, to: Long, avg: Double, zoneO
     val hi = (hr.maxOf { it.hr } + 5).toFloat()
     val tipFmt = remember { DateTimeFormatter.ofPattern("HH:mm:ss") }
 
+    val shield = dev.whoop4.bloop.ui.LocalSwipeShield.current
     Canvas(
         Modifier.fillMaxWidth().height(220.dp)
+            // A touch that starts on the chart belongs to the chart until the finger lifts: no swipe-back, no tab change.
+            .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false); shield.touched = true } }
+            // Sliding sideways along it scrubs the readout straight away (and keeps the drag from the tab pager);
+            // up-and-down still scrolls the page.
             .pointerInput(hr) {
-                detectDragGesturesAfterLongPress(
+                detectHorizontalDragGestures(
                     onDragStart = { touchX = it.x },
-                    onDrag = { change, _ -> touchX = change.position.x; change.consume() },
                     onDragEnd = { touchX = null },
                     onDragCancel = { touchX = null },
-                )
+                ) { change, _ -> touchX = change.position.x; change.consume() }
             }
             .pointerInput(hr) { detectTapGestures(onTap = { touchX = if (touchX == null) it.x else null }) },
     ) {

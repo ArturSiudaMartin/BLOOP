@@ -448,7 +448,7 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
         // Date of birth: tap to pick (the age for the maximum-HR formula follows from it).
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh)
-                .clickable { pickingDob = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                .clickable { pickingDob = !pickingDob }.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(BloopIcons.Calendar, contentDescription = null, tint = BloopColors.Muted, modifier = Modifier.size(20.dp))
@@ -460,7 +460,14 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
             }
             dob?.let { Text("${java.time.Period.between(it, java.time.LocalDate.now()).years} y", color = BloopColors.Muted) }
         }
-        if (pickingDob) DobPicker(dob, onDismiss = { pickingDob = false }) { dob = it; pickingDob = false }
+        // The calendar slides open right here, under the date (no pop-up window).
+        androidx.compose.animation.AnimatedVisibility(
+            pickingDob,
+            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = Alignment.Top) +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, delayMillis = 100)),
+            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.Top) +
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)),
+        ) { DobPicker(dob, onDismiss = { pickingDob = false }) { dob = it; pickingDob = false } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedTextField(
                 value = maxText,
@@ -558,6 +565,7 @@ internal fun Collapsible(title: String, summary: String? = null, content: @Compo
     }
 }
 
+/** An inline calendar for the date of birth, with Cancel / Set under it. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun DobPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPick: (java.time.LocalDate) -> Unit) {
@@ -568,22 +576,19 @@ private fun DobPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPi
         yearRange = (thisYear - 100)..(thisYear - 10),
         initialDisplayMode = androidx.compose.material3.DisplayMode.Picker,
     )
-    androidx.compose.material3.DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton({ state.selectedDateMillis?.let { onPick(java.time.LocalDate.ofEpochDay(Math.floorDiv(it, dayMs))) } },
-                enabled = state.selectedDateMillis != null) { Text("OK") }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-        colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = BloopColors.Surface),
-    ) {
-        androidx.compose.material3.DatePicker(state, title = null, showModeToggle = true,
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh)) {
+        androidx.compose.material3.DatePicker(state, title = null, headline = null, showModeToggle = false,
             colors = androidx.compose.material3.DatePickerDefaults.colors(
-                containerColor = BloopColors.Surface,
+                containerColor = BloopColors.SurfaceHigh,
                 selectedDayContainerColor = BloopColors.Recovery, selectedDayContentColor = BloopColors.Background,
                 selectedYearContainerColor = BloopColors.Recovery, selectedYearContentColor = BloopColors.Background,
                 todayDateBorderColor = BloopColors.Muted, todayContentColor = BloopColors.OnSurface,
             ))
+        Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onDismiss) { Text("CANCEL", color = BloopColors.Muted) }
+            TextButton({ state.selectedDateMillis?.let { onPick(java.time.LocalDate.ofEpochDay(Math.floorDiv(it, dayMs))) } },
+                enabled = state.selectedDateMillis != null) { Text("SET", color = BloopColors.Recovery) }
+        }
     }
 }
 

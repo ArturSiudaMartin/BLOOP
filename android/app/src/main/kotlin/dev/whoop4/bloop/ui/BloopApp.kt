@@ -6,8 +6,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -40,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.whoop4.bloop.ui.screens.AlarmScreen
 import dev.whoop4.bloop.ui.screens.DeviceScreen
 import dev.whoop4.bloop.ui.screens.HomeScreen
 import dev.whoop4.bloop.ui.screens.LiveScreen
@@ -50,11 +49,15 @@ import dev.whoop4.bloop.ui.screens.StrainScreen
 import dev.whoop4.bloop.ui.screens.StravaUploadScreen
 import dev.whoop4.bloop.ui.theme.BloopColors
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateDp
+import androidx.compose.ui.draw.clip
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlin.math.abs
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -70,11 +73,17 @@ enum class Dest(val label: String, val icon: ImageVector) {
     Activity("Activity", BloopIcons.Live),
 }
 
+/**
+ * Set by a chart when a touch lands on it, cleared when the next touch starts: while set, the page-level swipe
+ * (swipe right to go back) leaves that touch alone, so dragging along a chart never exits the page.
+ */
+class SwipeShield { var touched = false }
+val LocalSwipeShield = compositionLocalOf { SwipeShield() }
+
 /** True for the tab page currently on screen (pages next to it stay composed while swiping). */
 val LocalPageActive = compositionLocalOf { true }
 
 private const val TABS_ROUTE = "tabs"
-private const val DEVICE_ROUTE = "device"
 private const val SESSION_ROUTE = "session/{id}"
 private const val STRAVA_ROUTE = "strava/{id}"
 
@@ -83,13 +92,18 @@ private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val TAB_MS = 380
 /** Pages opened by a button slide like the tabs, but more gradually. */
 private const val PUSH_MS = 560
+private const val DEVICE_ROUTE = "device"
+private const val ALARM_ROUTE = "alarm"
+/** Pages that drop down from an icon in the top bar (and dim the tabs underneath instead of sliding them). */
+private val DROP_DOWNS = setOf(DEVICE_ROUTE, ALARM_ROUTE)
 private const val SETTINGS_MS = 520
 private const val SETTINGS_OUT_MS = 360
 /** Material's emphasized decelerate / accelerate curves: soft landings when opening, a quick tuck away when closing. */
 private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-/** Where the settings (sliders) icon sits: the top-right corner. */
+/** Where the settings (sliders) icon sits: the top-right corner; the alarm icon is just left of it. */
 private val SettingsCorner = TransformOrigin(0.94f, 0.04f)
+private val AlarmCorner = TransformOrigin(0.82f, 0.04f)
 
 /**
  * Five tabs in a horizontal pager (swipe, or tap the bottom bar, and the pages slide). Pages opened from a button
@@ -101,6 +115,8 @@ fun BloopApp() {
     val nav = rememberNavController()
     val openSession = { id: Long -> nav.navigate("session/$id") { launchSingleTop = true } }
 
+    val shield = androidx.compose.runtime.remember { SwipeShield() }
+    CompositionLocalProvider(LocalSwipeShield provides shield) {
     Box(Modifier.fillMaxSize().background(BloopColors.Background)) {
         NavHost(
             nav, startDestination = TABS_ROUTE,
@@ -111,16 +127,20 @@ fun BloopApp() {
         ) {
             composable(
                 TABS_ROUTE,
-                // Under Device settings the tabs stay put and just dim a little.
+                // Under a drop-down the tabs stay put and just dim a little.
                 exitTransition = {
-                    if (targetState.destination.route == DEVICE_ROUTE) fadeOut(tween(SETTINGS_MS), 0.5f)
+                    if (targetState.destination.route in DROP_DOWNS) fadeOut(tween(SETTINGS_MS), 0.5f)
                     else slideOutHorizontally(tween(PUSH_MS, easing = Emphasized)) { -it / 4 } + fadeOut(tween(PUSH_MS), 0.6f)
                 },
                 popEnterTransition = {
-                    if (initialState.destination.route == DEVICE_ROUTE) fadeIn(tween(SETTINGS_MS), 0.5f)
+                    if (initialState.destination.route in DROP_DOWNS) fadeIn(tween(SETTINGS_MS), 0.5f)
                     else slideInHorizontally(tween(PUSH_MS, easing = Emphasized)) { -it / 4 } + fadeIn(tween(PUSH_MS), 0.6f)
                 },
-            ) { Tabs(onOpenSession = openSession, onOpenSettings = { nav.navigate(DEVICE_ROUTE) { launchSingleTop = true } }) }
+            ) {
+                Tabs(onOpenSession = openSession,
+                    onOpenSettings = { nav.navigate(DEVICE_ROUTE) { launchSingleTop = true } },
+                    onOpenAlarm = { nav.navigate(ALARM_ROUTE) { launchSingleTop = true } })
+            }
             composable(SESSION_ROUTE) { e ->
                 val id = e.arguments?.getString("id")?.toLongOrNull() ?: return@composable
                 // Only pop while this page is still on top: a second swipe or tap during the slide-out must not pop the tabs.
@@ -134,36 +154,45 @@ fun BloopApp() {
                 val back = { if (nav.currentBackStackEntry == e) nav.popBackStack() }
                 Detail("Strava", onBack = { back() }) { StravaUploadScreen(id, onDone = { back() }) }
             }
-            composable(
-                DEVICE_ROUTE,
-                // A plain panel grows out of the sliders icon's corner; the page's contents only fade in once it is
-                // nearly full size (so no miniature of the page is visible), and fade out first when it closes.
-                enterTransition = {
-                    scaleIn(tween(SETTINGS_MS, easing = EmphasizedDecelerate), initialScale = 0.08f, transformOrigin = SettingsCorner) +
-                        fadeIn(tween(SETTINGS_MS / 4))
-                },
-                popExitTransition = {
-                    scaleOut(tween(SETTINGS_OUT_MS, delayMillis = 70, easing = EmphasizedAccelerate), targetScale = 0.08f, transformOrigin = SettingsCorner) +
-                        fadeOut(tween(SETTINGS_OUT_MS / 3, delayMillis = 70 + SETTINGS_OUT_MS * 2 / 3))
-                },
-            ) { e ->
-                val corner by transition.animateDp(label = "corner", transitionSpec = { tween(SETTINGS_MS, easing = EmphasizedDecelerate) }) {
-                    if (it == EnterExitState.Visible) 0.dp else 48.dp
-                }
-                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(BloopColors.SurfaceHigh)) {
-                    Box(Modifier.animateEnterExit(
-                        enter = fadeIn(tween(200, delayMillis = SETTINGS_MS * 3 / 5)),
-                        exit = fadeOut(tween(80)),
-                    )) { SettingsPage(onClose = { if (nav.currentBackStackEntry == e) nav.popBackStack() }) }
-                }
-            }
+            dropDown(DEVICE_ROUTE, SettingsCorner, "Device settings", nav) { DeviceScreen() }
+            dropDown(ALARM_ROUTE, AlarmCorner, "Alarm", nav) { AlarmScreen() }
         }
+    }
+    }
+}
+
+/**
+ * A page that drops down from its icon: a plain rounded panel grows out of [corner] to fill the screen, the page's
+ * contents only fade in once it is nearly full size (so no miniature of the page is visible), and on closing they
+ * fade out first and the panel tucks back into the corner. Closed with the X or a swipe to the right.
+ */
+private fun androidx.navigation.NavGraphBuilder.dropDown(
+    route: String, corner: TransformOrigin, title: String, nav: androidx.navigation.NavHostController, content: @Composable () -> Unit,
+) = composable(
+    route,
+    enterTransition = {
+        scaleIn(tween(SETTINGS_MS, easing = EmphasizedDecelerate), initialScale = 0.08f, transformOrigin = corner) +
+            fadeIn(tween(SETTINGS_MS / 4))
+    },
+    popExitTransition = {
+        scaleOut(tween(SETTINGS_OUT_MS, delayMillis = 70, easing = EmphasizedAccelerate), targetScale = 0.08f, transformOrigin = corner) +
+            fadeOut(tween(SETTINGS_OUT_MS / 3, delayMillis = 70 + SETTINGS_OUT_MS * 2 / 3))
+    },
+) { e ->
+    val radius by transition.animateDp(label = "corner", transitionSpec = { tween(SETTINGS_MS, easing = EmphasizedDecelerate) }) {
+        if (it == EnterExitState.Visible) 0.dp else 48.dp
+    }
+    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(radius)).background(BloopColors.SurfaceHigh)) {
+        Box(Modifier.animateEnterExit(
+            enter = fadeIn(tween(200, delayMillis = SETTINGS_MS * 3 / 5)),
+            exit = fadeOut(tween(80)),
+        )) { DropDownPage(title, onClose = { if (nav.currentBackStackEntry == e) nav.popBackStack() }, content) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit) {
+private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOpenAlarm: () -> Unit) {
     val pager = rememberPagerState { Dest.entries.size }
     val scope = rememberCoroutineScope()
     fun go(d: Dest) { scope.launch { pager.animateScrollToPage(d.ordinal, animationSpec = tween(TAB_MS, easing = Emphasized)) } }
@@ -185,7 +214,10 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit) {
                             Text(if (p == Dest.Home.ordinal) "TODAY" else Dest.entries[p].label.uppercase(), style = MaterialTheme.typography.titleLarge)
                         }
                     },
-                    actions = { IconButton(onClick = onOpenSettings) { Icon(BloopIcons.Settings, contentDescription = "Device settings") } },
+                    actions = {
+                        IconButton(onClick = onOpenAlarm) { Icon(BloopIcons.Alarm, contentDescription = "Alarm") }
+                        IconButton(onClick = onOpenSettings) { Icon(BloopIcons.Settings, contentDescription = "Device settings") }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 )
             },
@@ -233,27 +265,63 @@ private fun Detail(title: String, onBack: () -> Unit, swipeBack: Boolean = false
     Box(if (swipeBack) Modifier.swipeRightTo(onBack) else Modifier) { DetailScaffold(title, onBack, content) }
 }
 
-/** A swipe to the right (past ~72 dp, mostly sideways) calls [onBack]; vertical scrolls and left swipes are left alone. */
+/**
+ * A swipe to the right calls [onBack]; the page follows the finger and springs back if the swipe is too short.
+ * It watches touches before the page's own scrolling does, and claims any drag that goes right at up to about
+ * 60° from horizontal (dx > 0.6 × |dy|) once it has moved a little, so a slightly diagonal swipe goes back instead
+ * of jiggling the page up and down. Steeper drags are left to the scroll, and left swipes are never taken.
+ */
 @Composable
 private fun Modifier.swipeRightTo(onBack: () -> Unit): Modifier {
-    val trigger = with(LocalDensity.current) { 72.dp.toPx() }
-    return this.pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            var dx = 0f; var dy = 0f
-            var done = false
-            while (!done) {
-                val ev = awaitPointerEvent()
-                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                if (!ch.pressed || ch.isConsumed) break
-                val d = ch.positionChange()
-                dx += d.x; dy += d.y
-                if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) break   // scrolling the page
-                if (dx < -viewConfiguration.touchSlop) break                            // a left swipe: not back
-                if (dx > trigger && dx > 2 * abs(dy)) { ch.consume(); done = true; onBack() }
+    val back by androidx.compose.runtime.rememberUpdatedState(onBack)
+    val density = LocalDensity.current
+    val trigger = with(density) { 80.dp.toPx() }
+    val claim = with(density) { 6.dp.toPx() }
+    val shift = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val shield = LocalSwipeShield.current
+    return this
+        .graphicsLayer { translationX = shift.value }
+        .pointerInput(Unit) {
+            val Initial = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = Initial)
+                shield.touched = false             // a chart under the finger sets it again while this touch goes down
+                var dx = 0f; var dy = 0f
+                var mine = false
+                val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+                tracker.addPosition(down.uptimeMillis, down.position)
+                while (true) {
+                    val ev = awaitPointerEvent(Initial)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed) break
+                    if (!mine && ch.isConsumed) break                      // something inside took it first
+                    val d = ch.positionChange()
+                    dx += d.x; dy += d.y
+                    tracker.addPosition(ch.uptimeMillis, ch.position)
+                    if (!mine) {
+                        if (shield.touched) break                                  // started on a chart: it's the chart's
+                        // Held still past a long press first: that's a chart scrub, not a swipe.
+                        if (ch.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) break
+                        when {
+                            dx > claim && dx > 0.6f * abs(dy) -> mine = true                         // sideways enough: ours
+                            abs(dy) > viewConfiguration.touchSlop && abs(dy) > 1.7f * dx -> break  // a scroll
+                            dx < -viewConfiguration.touchSlop -> break                              // a left swipe
+                        }
+                    }
+                    if (mine) {
+                        ch.consume()
+                        val to = dx.coerceAtLeast(0f)
+                        scope.launch { shift.snapTo(to) }
+                    }
+                }
+                if (mine) {
+                    val fling = tracker.calculateVelocity().x
+                    if (dx > trigger || (dx > trigger / 3 && fling > 1200f)) back()            // the page leaves from where it is
+                    else scope.launch { shift.animateTo(0f, androidx.compose.animation.core.spring(stiffness = 400f)) }
+                }
             }
         }
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -272,27 +340,26 @@ private fun DetailScaffold(title: String, onBack: () -> Unit, content: @Composab
     ) { padding -> Box(Modifier.padding(padding)) { content() } }
 }
 
-/** Device settings, full screen, closed with the X where the sliders icon was. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** A drop-down page, full screen, closed with the X at the top right or a swipe to the right. */
 @Composable
-private fun SettingsPage(onClose: () -> Unit) = Page {
-    Box(Modifier.swipeRightTo(onClose)) { SettingsScaffold(onClose) }
+private fun DropDownPage(title: String, onClose: () -> Unit, content: @Composable () -> Unit) = Page {
+    Box(Modifier.swipeRightTo(onClose)) { DropDownScaffold(title, onClose, content) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsScaffold(onClose: () -> Unit) {
+private fun DropDownScaffold(title: String, onClose: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = BloopColors.OnSurface,
         topBar = {
             TopAppBar(
-                title = { Text("DEVICE SETTINGS", style = MaterialTheme.typography.titleLarge) },
+                title = { Text(title.uppercase(), style = MaterialTheme.typography.titleLarge) },
                 actions = { IconButton(onClick = onClose) { Icon(BloopIcons.Close, contentDescription = "Close") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
         },
-    ) { padding -> Box(Modifier.padding(padding)) { DeviceScreen() } }
+    ) { padding -> Box(Modifier.padding(padding)) { content() } }
 }
 
 /** Every screen draws its own opaque background, so a page sliding over another fully covers it. */
