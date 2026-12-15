@@ -29,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -60,6 +61,7 @@ import dev.whoop4.bloop.ble.BandStatus
 import dev.whoop4.bloop.ble.ConnectionState
 import dev.whoop4.bloop.ble.FoundDevice
 import dev.whoop4.bloop.data.SyncRunEntity
+import dev.whoop4.bloop.ui.BloopIcons
 import dev.whoop4.bloop.ui.theme.BloopColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -103,17 +105,24 @@ private fun PermissionCard(request: () -> Unit) = CardBox(Modifier.fillMaxWidth(
 // ------------------------------------------------------------------ shared bits
 
 @Composable
-internal fun PrimaryButton(text: String, enabled: Boolean = true, color: Color = BloopColors.OnSurface, onClick: () -> Unit) = Button(
+internal fun PrimaryButton(text: String, enabled: Boolean = true, color: Color = BloopColors.OnSurface,
+                           icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) = Button(
     onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().height(50.dp),
     colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = BloopColors.Background),
-) { Text(text) }
+) {
+    icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)) }
+    Text(text.uppercase(), style = MaterialTheme.typography.titleMedium)
+}
 
 @Composable
-internal fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) =
+internal fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true,
+                             icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) =
     OutlinedButton(onClick = onClick, enabled = enabled, modifier = modifier.height(46.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, BloopColors.Outline),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) {
-        Text(text, color = if (enabled) BloopColors.OnSurface else BloopColors.Muted, maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        val c = if (enabled) BloopColors.OnSurface else BloopColors.Muted
+        icon?.let { Icon(it, contentDescription = null, tint = c, modifier = Modifier.size(18.dp)); if (text.isNotEmpty()) Spacer(Modifier.width(6.dp)) }
+        if (text.isNotEmpty()) Text(text, color = c, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 
 @Composable
@@ -161,31 +170,49 @@ fun LiveScreen(onOpenSession: (Long) -> Unit = {}) {
 
     Page {
         if (!granted) PermissionCard(request)
-        StatusLine(s)
-        Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (fresh) "${s.lastHr}" else "--", style = MaterialTheme.typography.displayLarge, color = BloopColors.Live)
-                Text("bpm · measured", color = BloopColors.Muted)
-            }
-        }
-        if (hist.size >= 2 && s.liveRequested) Sparkline(hist)
-        if (s.liveRequested) CardBox(Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row2("Last RR interval", s.lastRrMs?.let { "%.0f ms".format(it) } ?: "--")
-                Row2("Source", s.liveSource ?: "--")
-                Row2("Last reading", s.lastHrAtUtcMs?.let { "${(now - it) / 1000} s ago" } ?: "--")
-            }
-        }
-        s.liveNote?.let { Text(it, color = BloopColors.Caution, style = MaterialTheme.typography.bodyMedium) }
-        when {
-            s.address == null -> Text("Choose your band on the Device screen first (the sliders icon, top right).", color = BloopColors.Muted)
-            s.liveRequested -> PrimaryButton("Stop live", color = BloopColors.Strain) { app.band.stopLive() }
-            else -> PrimaryButton("Go live", enabled = granted && !s.syncing) { act(ctx) { it.band.startLive() } }
-        }
-        Text("Live keeps a connection open and streams heart rate and RR intervals until you stop it, even with the screen off. " +
-            "Live readings are saved. Between live sessions Bloop only connects to sync.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
         SessionsSection(granted, onOpenSession)
+
+        // ---- live heart rate: only the button until you go live, then the panel opens above it
+        androidx.compose.animation.AnimatedVisibility(
+            s.liveRequested,
+            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(420)) + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(320)) + androidx.compose.animation.fadeOut(),
+        ) {
+            AccentCard(BloopColors.Live) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SectionLabel("Live", Modifier.weight(1f))
+                        StatusLine(s)
+                    }
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Icon(BloopIcons.Heart, contentDescription = null, tint = BloopColors.Live, modifier = Modifier.size(28.dp).padding(bottom = 10.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (fresh) "${s.lastHr}" else "--", style = MaterialTheme.typography.displayLarge, color = BloopColors.OnSurface)
+                        Text(" BPM", style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted, modifier = Modifier.padding(bottom = 14.dp))
+                    }
+                    if (hist.size >= 2) Sparkline(hist)
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        LiveFact("RR", s.lastRrMs?.let { "%.0f ms".format(it) } ?: "--")
+                        LiveFact("Source", s.liveSource ?: "--")
+                        LiveFact("Updated", s.lastHrAtUtcMs?.let { "${(now - it) / 1000} s" } ?: "--")
+                    }
+                    s.liveNote?.let { Text(it, color = BloopColors.Caution, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        }
+        when {
+            s.address == null -> Text("Choose your band in Device settings (sliders icon, top right).", color = BloopColors.Muted,
+                style = MaterialTheme.typography.bodyMedium)
+            s.liveRequested -> PrimaryButton("Stop live", color = BloopColors.Strain, icon = dev.whoop4.bloop.ui.BloopIcons.Stop) { app.band.stopLive() }
+            else -> PrimaryButton("Go live", enabled = granted && !s.syncing, color = BloopColors.Live, icon = BloopIcons.Heart) { act(ctx) { it.band.startLive() } }
+        }
     }
+}
+
+@Composable
+private fun LiveFact(label: String, value: String) = Column {
+    Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+    Text(value, style = MaterialTheme.typography.bodyLarge)
 }
 
 @Composable

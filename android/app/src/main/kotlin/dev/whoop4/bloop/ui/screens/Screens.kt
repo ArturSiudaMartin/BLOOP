@@ -820,7 +820,7 @@ internal fun rememberPickedDay(): PickedDay {
     val scroll = rememberScrollState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val p = remember { PickedDay(scroll, scope) }
-    BackHandler(enabled = p.picked != null) { p.backToToday() }
+    BackHandler(enabled = p.picked != null && dev.whoop4.bloop.ui.LocalPageActive.current) { p.backToToday() }
     return p
 }
 

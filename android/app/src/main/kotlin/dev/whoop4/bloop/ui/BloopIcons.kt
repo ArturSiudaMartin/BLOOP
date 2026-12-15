@@ -27,6 +27,19 @@ object BloopIcons {
     val Back = icon("back", "M15,5 L8,12 L15,19")
     /** Points down; rotated 180° when a section is open. */
     val Chevron = icon("chevron", "M6,9 L12,15 L18,9")
+    val Close = icon("close", "M6,6 L18,18", "M18,6 L6,18")
+    val Play = icon("play", "M8,5 L19,12 L8,19 Z")
+    val Stop = icon("stop", "M7,7 H17 V17 H7 Z")
+    val Plus = icon("plus", "M12,5 V19", "M5,12 H19")
+    /** A clock face: something in the past, or a time. */
+    val Clock = icon("clock", "M12,3 A9,9 0 1,1 11.99,3", "M12,7 V12 L15.5,14")
+    val Edit = icon("edit", "M4,20 H8 L19,9 L15,5 L4,16 Z", "M13,7 L17,11")
+    val Trash = icon("trash", "M4,7 H20", "M9,7 V4 H15 V7", "M6,7 L7,20 H17 L18,7")
+    val Share = icon("share", "M12,15 V3", "M7,8 L12,3 L17,8", "M5,13 V20 H19 V13")
+    val Ruler = icon("ruler", "M3,16 L16,3 L21,8 L8,21 Z", "M8,11 L10,13", "M11,8 L13,10", "M14,5 L16,7")
+    val Upload = icon("upload", "M12,20 V8", "M7,13 L12,8 L17,13", "M5,4 H19")
+    val Open = icon("open", "M9,5 L16,12 L9,19")
+    val Heart = icon("heart", "M12,20 L4.5,12.5 A4.5,4.5 0 0,1 12,6.5 A4.5,4.5 0 0,1 19.5,12.5 Z")
     /** Three sliders: device & app settings. */
     val Settings = icon(
         "settings",

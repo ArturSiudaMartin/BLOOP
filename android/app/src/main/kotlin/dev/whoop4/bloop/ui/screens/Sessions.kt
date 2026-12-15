@@ -83,6 +83,12 @@ import dev.whoop4.bloop.ui.ActivityIcons
 import dev.whoop4.bloop.ui.theme.BloopColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.togetherWith
+import dev.whoop4.bloop.ui.BloopIcons
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -139,23 +145,23 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
     val now by produceState(System.currentTimeMillis()) { while (true) { delay(1_000); value = System.currentTimeMillis() } }
     val recent = all.map { it.type }.distinct().filter { it != "workout" && it != Activities.GENERIC }.take(4).map { Activities.of(it) }
 
-    CardBox(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Activity", style = MaterialTheme.typography.titleMedium)
-            val r = running
-            if (r != null) {
+    // ---- a running activity, or the two ways to add one
+    val r = running
+    if (r != null) {
+        AccentCard(BloopColors.Exertion) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ActivityIcon(Activities.of(r.type), 32.dp)
+                    IconDisc(Activities.of(r.type), BloopColors.Exertion, 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(r.title(), style = MaterialTheme.typography.bodyLarge)
-                        Text("since ${clock(r.startUtcMs)}", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+                        SectionLabel("In progress")
+                        Text(r.title(), style = MaterialTheme.typography.titleMedium)
                     }
                     Text(elapsed(now - r.startUtcMs), style = MaterialTheme.typography.headlineMedium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton("View", Modifier.weight(1f)) { onOpen(r.id) }
-                    SecondaryButton("End", Modifier.weight(1f)) {
+                    SecondaryButton("View", Modifier.weight(1f), icon = BloopIcons.Open) { onOpen(r.id) }
+                    SecondaryButton("End", Modifier.weight(1f), icon = BloopIcons.Stop) {
                         app.scope.launch {
                             app.db.activities().update(r.copy(endUtcMs = System.currentTimeMillis()))
                             if (app.settings.sessionStartedLive) { app.settings.sessionStartedLive = false; app.band.stopLive() }
@@ -163,16 +169,16 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
                         }
                     }
                 }
-            } else {
-                Text("Track a workout to see its average and maximum heart rate, a chart and time in zones. " +
-                    "Starting one also starts Live, so the numbers fill in right away; the band's own copy arrives with the next sync.",
-                    color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-                PrimaryButton("Start activity", enabled = s.address != null) { picking = true }
-                SecondaryButton("Add a past activity", Modifier.fillMaxWidth(), enabled = s.address != null) { addingPast = true }
             }
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            ActionTile("Start", BloopIcons.Play, BloopColors.Exertion, s.address != null, Modifier.weight(1f)) { picking = true }
+            ActionTile("Add past", BloopIcons.Clock, BloopColors.Sleep, s.address != null, Modifier.weight(1f)) { addingPast = true }
         }
     }
 
+    // ---- the day's activities: swipe this box (or tap ‹ ›) to change day
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     var shown by remember { mutableStateOf(today) }
@@ -180,8 +186,9 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
     val done = all.filter { it.endUtcMs != null }
     val ofDay = done.filter { Instant.ofEpochMilli(it.startUtcMs).atZone(zone).toLocalDate() == shown }
     val oldest = done.minOfOrNull { Instant.ofEpochMilli(it.startUtcMs).atZone(zone).toLocalDate() }
-    if (done.isNotEmpty()) CardBox(Modifier.fillMaxWidth().pointerInput(Unit) {
-        // Swipe right for the day before, left for the day after (never past today).
+    CardBox(Modifier.fillMaxWidth().pointerInput(Unit) {
+        // Swipe right for the day before, left for the day after (never past today). Consumed here, so the
+        // page swipe doesn't also fire.
         var drag = 0f
         detectHorizontalDragGestures(
             onDragStart = { drag = 0f },
@@ -192,36 +199,34 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
             },
         ) { change, dx -> change.consume(); drag += dx }
     }) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Activities", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton({ shown = shown.minusDays(1) }) { Text("‹") }
-                Text(dayLabel(shown), modifier = Modifier.clickable(enabled = shown != today) { shown = today })
-                TextButton({ shown = shown.plusDays(1) }, enabled = shown < today) { Text("›") }
+                Column(Modifier.weight(1f)) {
+                    SectionLabel("Activities")
+                    Text(dayLabel(shown).uppercase(), style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.clickable(enabled = shown != today) { shown = today })
+                }
+                androidx.compose.material3.IconButton({ shown = shown.minusDays(1) }) {
+                    Icon(BloopIcons.Back, contentDescription = "Day before", tint = BloopColors.Muted)
+                }
+                androidx.compose.material3.IconButton({ shown = shown.plusDays(1) }, enabled = shown < today) {
+                    Icon(BloopIcons.Open, contentDescription = "Day after", tint = if (shown < today) BloopColors.Muted else BloopColors.Outline)
+                }
             }
-            if (ofDay.isEmpty()) {
-                Text(
-                    if (oldest != null && shown < oldest) "No activities before ${dayLabel(oldest)}." else "No activities on this day.",
-                    color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 10.dp),
-                )
-                if (shown != today) TextButton({ shown = today }) { Text("Back to today") }
-            } else {
-                val total = ofDay.sumOf { (it.endUtcMs ?: it.startUtcMs) - it.startUtcMs }
-                Text("${ofDay.size} ${if (ofDay.size == 1) "activity" else "activities"} · ${elapsed(total)}",
-                    color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
-            }
-            ofDay.forEach { a ->
-                val endMs = a.endUtcMs ?: return@forEach
-                Row(Modifier.fillMaxWidth().clickable { onOpen(a.id) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ActivityIcon(Activities.of(a.type), 24.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(a.title(), style = MaterialTheme.typography.bodyLarge)
-                        Text(clock(a.startUtcMs) + "–" + clock(endMs),
-                            color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            androidx.compose.animation.AnimatedContent(shown to ofDay, label = "day", transitionSpec = {
+                val dir = if (targetState.first > initialState.first) 1 else -1
+                (androidx.compose.animation.slideInHorizontally { dir * it / 2 } + androidx.compose.animation.fadeIn()) togetherWith
+                    (androidx.compose.animation.slideOutHorizontally { -dir * it / 2 } + androidx.compose.animation.fadeOut())
+            }) { (day, list) ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (list.isEmpty()) {
+                        Text(if (oldest == null) "No activities yet." else if (day < oldest) "No activities before ${dayLabel(oldest)}." else "No activities.",
+                            color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp))
+                    } else {
+                        val total = list.sumOf { (it.endUtcMs ?: it.startUtcMs) - it.startUtcMs }
+                        Text("${list.size} · ${elapsed(total)}", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
+                        list.forEach { a -> ActivityCard(app, a) { onOpen(a.id) } }
                     }
-                    Text(elapsed(endMs - a.startUtcMs), color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-                    Text("  ›", color = BloopColors.Muted)
                 }
             }
         }
@@ -397,7 +402,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
                     running -> Text("End the activity first.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                     stats == null -> Text("Nothing to export until there is heart-rate data.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                     stravaAthlete == null -> {
-                        PrimaryButton("Upload to Strava", color = Color(0xFFFC5200)) { onUploadStrava(a.id) }
+                        PrimaryButton("Strava", color = Color(0xFFFC5200), icon = BloopIcons.Upload) { onUploadStrava(a.id) }
                         Text("Opens Strava's upload page inside Bloop: sign in once, tap Choose files and Bloop gives it this activity, then tap Save & View. " +
                             "Strava doesn't allow apps to press that last button for you without its paid developer access.",
                             color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
@@ -409,11 +414,11 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
                             Spacer(Modifier.width(6.dp))
                             Icon(ActivityIcons.Check, contentDescription = null, tint = BloopColors.Recovery, modifier = Modifier.size(18.dp))
                         }
-                        SecondaryButton("Open in Strava", Modifier.fillMaxWidth()) {
+                        SecondaryButton("Open in Strava", Modifier.fillMaxWidth(), icon = BloopIcons.Open) {
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/activities/$stravaId")))
                         }
                     }
-                    else -> PrimaryButton(if (stravaBusy) "Uploading…" else "Upload to Strava", enabled = !stravaBusy, color = Color(0xFFFC5200)) {
+                    else -> PrimaryButton(if (stravaBusy) "Uploading…" else "Strava", enabled = !stravaBusy, color = Color(0xFFFC5200), icon = BloopIcons.Upload) {
                         stravaBusy = true; stravaState = null
                         app.scope.launch {
                             app.strava.upload(a, hr) { stravaState = it }
@@ -424,15 +429,15 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
                     }
                 }
                 stravaState?.let { Text(it, color = if (it.startsWith("Upload failed")) BloopColors.Strain else BloopColors.Muted, style = MaterialTheme.typography.bodyMedium) }
-                if (!running && stats != null) SecondaryButton("Share TCX file", Modifier.fillMaxWidth()) { shareTcx(ctx, a, hr) }
+                if (!running && stats != null) SecondaryButton("Share file", Modifier.fillMaxWidth(), icon = BloopIcons.Share) { shareTcx(ctx, a, hr) }
             }
         }
 
-        SecondaryButton(if (running) "Change start time" else "Change start / end time", Modifier.fillMaxWidth()) { editingTimes = true }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("Rename", Modifier.weight(1f)) { renaming = true }
-            SecondaryButton(if (a.distanceMeters == null) "Add distance" else "Distance", Modifier.weight(1f)) { editingDistance = true }
-            SecondaryButton("Delete", Modifier.weight(1f)) { deleting = true }
+            ToolButton("Times", BloopIcons.Clock, Modifier.weight(1f)) { editingTimes = true }
+            ToolButton("Name", BloopIcons.Edit, Modifier.weight(1f)) { renaming = true }
+            ToolButton("Distance", BloopIcons.Ruler, Modifier.weight(1f)) { editingDistance = true }
+            ToolButton("Delete", BloopIcons.Trash, Modifier.weight(1f), BloopColors.Strain) { deleting = true }
         }
         Text("Only the activity's times are saved; its heart rate comes from your synced band data, so it fills in after a sync.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
@@ -646,6 +651,81 @@ internal fun HrChart(hr: List<HrPoint>, from: Long, to: Long, avg: Double, zoneO
 // ------------------------------------------------------------------ dialogs
 
 /** Activity list like a sports app's: search, recently used first, then everything. */
+/** A small icon-over-label button for a row of tools. */
+@Composable
+private fun ToolButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, tint: Color = BloopColors.OnSurface,
+                       onClick: () -> Unit) = Column(
+    modifier.clip(RoundedCornerShape(12.dp)).background(BloopColors.Surface.copy(alpha = 0.92f)).clickable(onClick = onClick).padding(vertical = 12.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+    Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+}
+
+/** A big square-ish button: icon in a coloured disc above a caps label. */
+@Composable
+private fun ActionTile(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, enabled: Boolean,
+                       modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(BloopColors.Surface.copy(alpha = 0.92f))
+            .clickable(enabled = enabled, onClick = onClick).padding(vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(52.dp).background(color.copy(alpha = if (enabled) 0.18f else 0.06f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = if (enabled) color else BloopColors.Muted, modifier = Modifier.size(24.dp))
+        }
+        Text(label.uppercase(), style = MaterialTheme.typography.labelSmall, color = if (enabled) BloopColors.OnSurface else BloopColors.Muted)
+    }
+}
+
+/** An activity's icon in a tinted circle. */
+@Composable
+internal fun IconDisc(type: ActivityType, color: Color, size: androidx.compose.ui.unit.Dp) =
+    Box(Modifier.size(size).background(color.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
+        Icon(ActivityIcons.of(type), contentDescription = type.label, tint = color, modifier = Modifier.size(size * 0.5f))
+    }
+
+/** One finished activity: icon, name, times, and its strain and duration on the right. */
+@Composable
+private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClick: () -> Unit) {
+    val endMs = a.endUtcMs ?: return
+    val strain by produceState<Double?>(null, a) { value = runCatching { activityStrain(app, a) }.getOrNull() }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconDisc(Activities.of(a.type), BloopColors.Exertion, 40.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.title(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(clock(a.startUtcMs) + "–" + clock(endMs) + " · " + elapsed(endMs - a.startUtcMs),
+                color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(strain?.let { "%.1f".format(it) } ?: "—", style = MaterialTheme.typography.headlineMedium,
+                color = if (strain != null) BloopColors.Exertion else BloopColors.Muted)
+            Text("STRAIN", style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+        }
+    }
+}
+
+/** The same strain the activity screen shows: its heart rate on the day's resting / max heart rate. */
+private suspend fun activityStrain(app: BloopApplication, a: ActivitySessionEntity): Double? {
+    val device = a.deviceAddress ?: app.band.status.value.address ?: return null
+    val end = a.endUtcMs ?: return null
+    val hr = app.analytics.heartRate(device, a.startUtcMs, end)
+    if (hr.isEmpty()) return null
+    val maxHr = app.settings.maxHr?.toDouble() ?: app.settings.age?.let { HeartRateMax.tanaka(it).bpm }
+        ?: app.db.metrics().observe(device, MetricKeys.ZONE_MAX, 1).first().firstOrNull()?.value
+    val restHr = app.settings.restingHr?.toDouble() ?: app.db.metrics().observe(device, MetricKeys.ZONE_REST, 1).first().firstOrNull()?.value
+    val type = Activities.of(a.type)
+    return Strain.of(hr, a.startUtcMs, end + 1,
+        restHr?.let { Metric.Derived(it, "stored", 1.0) } ?: Metric.Missing("no resting HR"),
+        maxHr?.let { HrMax(it, "stored", 1.0) }, app.settings.zoneBounds,
+        if (type.muscular) listOf(a.startUtcMs to end + 1) else emptyList()).valueOrNull?.score
+}
+
 @Composable
 private fun ActivityPicker(recent: List<ActivityType>, onDismiss: () -> Unit, onPick: (ActivityType) -> Unit) {
     var query by remember { mutableStateOf("") }
