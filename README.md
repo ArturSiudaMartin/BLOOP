@@ -1,4 +1,6 @@
-# whoop4-ble
+# BLOOP
+
+##### **This project is a passion project to learn about the amazing engineering behind Whoop technology and the work done by @andyguzmaneth. It is not created as a replacement for the use of Whoop subscriptions in full**
 
 Direct BLE access to the **Whoop 4.0 strap** — pull your own HR / RR-intervals / accelerometer data, fix the firmware RTC when it gets stuck, and stream live HR. **No Whoop subscription required.**
 
