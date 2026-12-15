@@ -112,6 +112,17 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
     // back up first cancels. Progress then shows as SYNCING in the top bar, so nothing covers the dials.
     val threshold = androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.PositionalThreshold
     val thresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { threshold.toPx() }
+    // Rubber band: the page follows the finger at first, then resists more the further it goes (never past 2.2× the
+    // trigger distance). On release it springs back with a slight bounce.
+    val maxPx = thresholdPx * 2.2f
+    val stretched = pull.distanceFraction.let { f -> maxPx * (1f - 1f / (f * thresholdPx * 1.6f / maxPx + 1f)) }
+    val offset by androidx.compose.animation.core.animateFloatAsState(stretched,
+        androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 900f), label = "pull")
+    val armed = pull.distanceFraction >= 1f
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    LaunchedEffect(armed) { if (armed) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentTick) }
+    val pop by androidx.compose.animation.core.animateFloatAsState(if (armed) 1.15f else 1f,
+        androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 700f), label = "pop")
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = false,
         onRefresh = {
@@ -124,16 +135,16 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
         },
         state = pull,
         indicator = {
-            val f = pull.distanceFraction
             Text("SYNC", style = MaterialTheme.typography.labelLarge,
-                color = if (f >= 1f) BloopColors.Recovery else BloopColors.Muted,
+                color = if (armed) BloopColors.Recovery else BloopColors.Muted,
                 modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
-                    alpha = (f * 1.4f - 0.2f).coerceIn(0f, 1f)
-                    translationY = f * thresholdPx / 2 - size.height / 2
+                    alpha = (offset / thresholdPx * 1.4f - 0.2f).coerceIn(0f, 1f)
+                    translationY = offset / 2 - size.height / 2
+                    scaleX = pop; scaleY = pop
                 })
         },
     ) {
-    Box(Modifier.graphicsLayer { translationY = pull.distanceFraction * thresholdPx }) {
+    Box(Modifier.graphicsLayer { translationY = offset }) {
     Page {
         UpdateCard(onlyWhenAvailable = true)
         val rec = today[MetricKeys.RECOVERY]?.value
