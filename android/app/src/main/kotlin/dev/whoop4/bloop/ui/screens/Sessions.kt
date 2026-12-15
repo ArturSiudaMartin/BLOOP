@@ -352,7 +352,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
         }
         // Strain ("14.9") needs a character more than the BPM tiles, so it gets a wider share of the row.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            StatTile("Average", stats?.let { "%.0f".format(it.avg) }, Modifier.weight(1f))
+            StatTile("Avg", stats?.let { "%.0f".format(it.avg) }, Modifier.weight(1f))
             StatTile("Max", stats?.max?.toString(), Modifier.weight(1f))
             StatTile("Min", stats?.min?.toString(), Modifier.weight(1f))
             StatTile("Strain", activityStrain?.let { "%.1f".format(it) }, Modifier.weight(1.3f), unit = "")
