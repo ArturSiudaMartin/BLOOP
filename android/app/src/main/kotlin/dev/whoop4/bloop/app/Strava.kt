@@ -125,7 +125,7 @@ class Strava(private val settings: Settings, private val log: DebugLog) {
         }
         val activityId = up.getLong("activity_id")
         progress("Setting the activity type…")
-        runCatching { put("https://www.strava.com/api/v3/activities/$activityId", token, mapOf("sport_type" to type.strava)) }
+        runCatching { put("https://www.strava.com/api/v3/activities/$activityId", token, mapOf("sport_type" to type.strava) + (if (type.key == "commute") mapOf("commute" to "true") else emptyMap())) }
             .onFailure { log.w("strava: setting sport_type ${type.strava} failed: ${it.message}") }
         log.i("strava: uploaded session ${session.id} as activity $activityId")
         activityId

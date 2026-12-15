@@ -50,6 +50,17 @@ import dev.whoop4.bloop.ui.screens.StrainScreen
 import dev.whoop4.bloop.ui.screens.StravaUploadScreen
 import dev.whoop4.bloop.ui.theme.BloopColors
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.EnterExitState
+import kotlin.math.abs
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 
 enum class Dest(val label: String, val icon: ImageVector) {
     Home("Home", BloopIcons.Home),
@@ -72,7 +83,11 @@ private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val TAB_MS = 380
 /** Pages opened by a button slide like the tabs, but more gradually. */
 private const val PUSH_MS = 560
-private const val SETTINGS_MS = 480
+private const val SETTINGS_MS = 520
+private const val SETTINGS_OUT_MS = 360
+/** Material's emphasized decelerate / accelerate curves: soft landings when opening, a quick tuck away when closing. */
+private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 /** Where the settings (sliders) icon sits: the top-right corner. */
 private val SettingsCorner = TransformOrigin(0.94f, 0.04f)
 
@@ -108,25 +123,40 @@ fun BloopApp() {
             ) { Tabs(onOpenSession = openSession, onOpenSettings = { nav.navigate(DEVICE_ROUTE) { launchSingleTop = true } }) }
             composable(SESSION_ROUTE) { e ->
                 val id = e.arguments?.getString("id")?.toLongOrNull() ?: return@composable
-                Detail("Activity", onBack = { nav.popBackStack() }) {
-                    SessionScreen(id, onClosed = { nav.popBackStack() }, onUploadStrava = { sid -> nav.navigate("strava/$sid") { launchSingleTop = true } })
+                // Only pop while this page is still on top: a second swipe or tap during the slide-out must not pop the tabs.
+                val back = { if (nav.currentBackStackEntry == e) nav.popBackStack() }
+                Detail("Activity", onBack = { back() }, swipeBack = true) {
+                    SessionScreen(id, onClosed = { back() }, onUploadStrava = { sid -> nav.navigate("strava/$sid") { launchSingleTop = true } })
                 }
             }
             composable(STRAVA_ROUTE) { e ->
                 val id = e.arguments?.getString("id")?.toLongOrNull() ?: return@composable
-                Detail("Strava", onBack = { nav.popBackStack() }) { StravaUploadScreen(id, onDone = { nav.popBackStack() }) }
+                val back = { if (nav.currentBackStackEntry == e) nav.popBackStack() }
+                Detail("Strava", onBack = { back() }) { StravaUploadScreen(id, onDone = { back() }) }
             }
             composable(
                 DEVICE_ROUTE,
+                // A plain panel grows out of the sliders icon's corner; the page's contents only fade in once it is
+                // nearly full size (so no miniature of the page is visible), and fade out first when it closes.
                 enterTransition = {
-                    scaleIn(tween(SETTINGS_MS, easing = Emphasized), initialScale = 0.06f, transformOrigin = SettingsCorner) +
-                        fadeIn(tween(SETTINGS_MS / 2))
+                    scaleIn(tween(SETTINGS_MS, easing = EmphasizedDecelerate), initialScale = 0.08f, transformOrigin = SettingsCorner) +
+                        fadeIn(tween(SETTINGS_MS / 4))
                 },
                 popExitTransition = {
-                    scaleOut(tween(SETTINGS_MS, easing = Emphasized), targetScale = 0.06f, transformOrigin = SettingsCorner) +
-                        fadeOut(tween(SETTINGS_MS, delayMillis = SETTINGS_MS / 3))
+                    scaleOut(tween(SETTINGS_OUT_MS, delayMillis = 70, easing = EmphasizedAccelerate), targetScale = 0.08f, transformOrigin = SettingsCorner) +
+                        fadeOut(tween(SETTINGS_OUT_MS / 3, delayMillis = 70 + SETTINGS_OUT_MS * 2 / 3))
                 },
-            ) { SettingsPage(onClose = { nav.popBackStack() }) }
+            ) { e ->
+                val corner by transition.animateDp(label = "corner", transitionSpec = { tween(SETTINGS_MS, easing = EmphasizedDecelerate) }) {
+                    if (it == EnterExitState.Visible) 0.dp else 48.dp
+                }
+                Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(BloopColors.SurfaceHigh)) {
+                    Box(Modifier.animateEnterExit(
+                        enter = fadeIn(tween(200, delayMillis = SETTINGS_MS * 3 / 5)),
+                        exit = fadeOut(tween(80)),
+                    )) { SettingsPage(onClose = { if (nav.currentBackStackEntry == e) nav.popBackStack() }) }
+                }
+            }
         }
     }
 }
@@ -192,10 +222,43 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit) {
     }
 }
 
-/** A page opened from a button: its own top bar with a back arrow, no bottom bar. */
+/**
+ * A page opened from a button: its own top bar with a back arrow, no bottom bar. With [swipeBack], a swipe to the
+ * right goes back (the page then slides out the way it came). Anything inside that takes a horizontal drag first
+ * (a chart's long-press scrub) keeps it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Detail(title: String, onBack: () -> Unit, content: @Composable () -> Unit) = Page {
+private fun Detail(title: String, onBack: () -> Unit, swipeBack: Boolean = false, content: @Composable () -> Unit) = Page {
+    Box(if (swipeBack) Modifier.swipeRightTo(onBack) else Modifier) { DetailScaffold(title, onBack, content) }
+}
+
+/** A swipe to the right (past ~72 dp, mostly sideways) calls [onBack]; vertical scrolls and left swipes are left alone. */
+@Composable
+private fun Modifier.swipeRightTo(onBack: () -> Unit): Modifier {
+    val trigger = with(LocalDensity.current) { 72.dp.toPx() }
+    return this.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var dx = 0f; var dy = 0f
+            var done = false
+            while (!done) {
+                val ev = awaitPointerEvent()
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!ch.pressed || ch.isConsumed) break
+                val d = ch.positionChange()
+                dx += d.x; dy += d.y
+                if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) break   // scrolling the page
+                if (dx < -viewConfiguration.touchSlop) break                            // a left swipe: not back
+                if (dx > trigger && dx > 2 * abs(dy)) { ch.consume(); done = true; onBack() }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DetailScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = BloopColors.OnSurface,
@@ -213,6 +276,12 @@ private fun Detail(title: String, onBack: () -> Unit, content: @Composable () ->
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsPage(onClose: () -> Unit) = Page {
+    Box(Modifier.swipeRightTo(onClose)) { SettingsScaffold(onClose) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScaffold(onClose: () -> Unit) {
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = BloopColors.OnSurface,

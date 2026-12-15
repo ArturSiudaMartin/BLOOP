@@ -83,6 +83,11 @@ import dev.whoop4.bloop.ui.ActivityIcons
 import dev.whoop4.bloop.ui.theme.BloopColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.togetherWith
 import dev.whoop4.bloop.ui.BloopIcons
@@ -184,7 +189,8 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
     var shown by remember { mutableStateOf(today) }
     if (shown > today) shown = today
     val done = all.filter { it.endUtcMs != null }
-    val ofDay = done.filter { Instant.ofEpochMilli(it.startUtcMs).atZone(zone).toLocalDate() == shown }
+    // Earliest first, in the order they happened during the day.
+    val ofDay = done.filter { Instant.ofEpochMilli(it.startUtcMs).atZone(zone).toLocalDate() == shown }.sortedBy { it.startUtcMs }
     val oldest = done.minOfOrNull { Instant.ofEpochMilli(it.startUtcMs).atZone(zone).toLocalDate() }
     CardBox(Modifier.fillMaxWidth().pointerInput(Unit) {
         // Swipe right for the day before, left for the day after (never past today). Consumed here, so the
@@ -686,29 +692,93 @@ internal fun IconDisc(type: ActivityType, color: Color, size: androidx.compose.u
         Icon(ActivityIcons.of(type), contentDescription = type.label, tint = color, modifier = Modifier.size(size * 0.5f))
     }
 
-/** One finished activity: icon, name, times, and its strain and duration on the right. */
+/**
+ * One finished activity: icon, name, times, and its strain and duration on the right. Swiping it left uncovers a
+ * bin at its end; tapping the bin asks before deleting. A rightward swipe on a closed card is left alone, so it still
+ * changes the day like the rest of the box.
+ */
 @Composable
 private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClick: () -> Unit) {
     val endMs = a.endUtcMs ?: return
     val strain by produceState<Double?>(null, a) { value = runCatching { activityStrain(app, a) }.getOrNull() }
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconDisc(Activities.of(a.type), BloopColors.Exertion, 40.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(a.title(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            Text(clock(a.startUtcMs) + "–" + clock(endMs) + " · " + elapsed(endMs - a.startUtcMs),
-                color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(strain?.let { "%.1f".format(it) } ?: "—", style = MaterialTheme.typography.headlineMedium,
-                color = if (strain != null) BloopColors.Exertion else BloopColors.Muted)
-            Text("STRAIN", style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+    val reveal = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
+    val offset = remember(a.id) { androidx.compose.animation.core.Animatable(0f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var confirming by remember { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+        // The bin, under the card's right end.
+        Box(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(60.dp).clip(RoundedCornerShape(12.dp))
+                .background(BloopColors.Strain.copy(alpha = 0.2f)).clickable { confirming = true },
+            contentAlignment = Alignment.Center,
+        ) { Icon(BloopIcons.Trash, contentDescription = "Delete", tint = BloopColors.Strain, modifier = Modifier.size(22.dp)) }
+
+        Row(
+            Modifier.offset { androidx.compose.ui.unit.IntOffset(offset.value.toInt(), 0) }.fillMaxWidth()
+                .pointerInput(a.id) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dx = 0f; var dy = 0f
+                        var dragging = false
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            val d = ch.positionChange()
+                            if (!dragging) {
+                                dx += d.x; dy += d.y
+                                val slop = viewConfiguration.touchSlop
+                                if (abs(dy) > slop && abs(dy) > abs(dx)) break          // a scroll: not ours
+                                if (abs(dx) > slop) {
+                                    if (dx < 0 || offset.value < 0f) dragging = true else break   // right on a closed card: day swipe
+                                }
+                            }
+                            if (dragging) {
+                                ch.consume()
+                                val to = (offset.value + d.x).coerceIn(-reveal, 0f)
+                                scope.launch { offset.snapTo(to) }
+                            }
+                        }
+                        if (dragging) scope.launch { offset.animateTo(if (offset.value < -reveal / 2) -reveal else 0f) }
+                    }
+                }
+                .clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh)
+                .clickable { if (offset.value != 0f) scope.launch { offset.animateTo(0f) } else onClick() }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconDisc(Activities.of(a.type), BloopColors.Exertion, 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.title(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(clock(a.startUtcMs) + "–" + clock(endMs) + " · " + elapsed(endMs - a.startUtcMs),
+                    color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(strain?.let { "%.1f".format(it) } ?: "—", style = MaterialTheme.typography.headlineMedium,
+                    color = if (strain != null) BloopColors.Exertion else BloopColors.Muted)
+                Text("STRAIN", style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+            }
         }
     }
+
+    if (confirming) AlertDialog(
+        onDismissRequest = { confirming = false; scope.launch { offset.animateTo(0f) } },
+        title = { Text("Delete ${a.title()}?") },
+        text = { Text("Only the activity is removed from Bloop (not from Strava). Its heart-rate data stays on the phone.") },
+        confirmButton = {
+            TextButton({
+                confirming = false
+                app.scope.launch {
+                    app.db.activities().delete(a.id); app.autoWorkouts.rejected(a)
+                    app.settings.setStravaActivity(a.id, null); app.recomputeFrom(a.startUtcMs)
+                }
+            }) { Text("Delete", color = BloopColors.Strain) }
+        },
+        dismissButton = { TextButton({ confirming = false; scope.launch { offset.animateTo(0f) } }) { Text("Cancel") } },
+        containerColor = BloopColors.Surface,
+    )
 }
 
 /** The same strain the activity screen shows: its heart rate on the day's resting / max heart rate. */

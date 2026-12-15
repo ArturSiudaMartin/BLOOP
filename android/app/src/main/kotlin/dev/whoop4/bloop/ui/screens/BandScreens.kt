@@ -531,16 +531,30 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
 @Composable
 internal fun Collapsible(title: String, summary: String? = null, content: @Composable () -> Unit) = CardBox(Modifier.fillMaxWidth()) {
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) -90f else 90f, label = "chevron")
-    Column(Modifier.animateContentSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) -90f else 90f, androidx.compose.animation.core.tween(320), label = "chevron")
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+            ) { open = !open }.padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (!open) summary?.let { Text(it, color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium) }
+            androidx.compose.animation.AnimatedVisibility(!open && summary != null, enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
+                Text(summary.orEmpty(), color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
             Spacer(Modifier.width(8.dp))
             Icon(BloopIcons.Open, contentDescription = if (open) "Close" else "Open", tint = BloopColors.Muted,
                 modifier = Modifier.size(20.dp).rotate(turn))
         }
-        if (open) content()
+        // The body slides open from under the title (height and fade together), and stays composed while it closes.
+        androidx.compose.animation.AnimatedVisibility(
+            open,
+            enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing), expandFrom = Alignment.Top) +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 80)),
+            exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing), shrinkTowards = Alignment.Top) +
+                androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)),
+        ) { Box(Modifier.padding(top = 10.dp)) { content() } }
     }
 }
 
@@ -552,7 +566,7 @@ private fun DobPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPi
     val state = androidx.compose.material3.rememberDatePickerState(
         initialSelectedDateMillis = (current ?: java.time.LocalDate.now().minusYears(30)).toEpochDay() * dayMs,
         yearRange = (thisYear - 100)..(thisYear - 10),
-        initialDisplayMode = androidx.compose.material3.DisplayMode.Input,
+        initialDisplayMode = androidx.compose.material3.DisplayMode.Picker,
     )
     androidx.compose.material3.DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -561,7 +575,16 @@ private fun DobPicker(current: java.time.LocalDate?, onDismiss: () -> Unit, onPi
                 enabled = state.selectedDateMillis != null) { Text("OK") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    ) { androidx.compose.material3.DatePicker(state, title = null, showModeToggle = true) }
+        colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = BloopColors.Surface),
+    ) {
+        androidx.compose.material3.DatePicker(state, title = null, showModeToggle = true,
+            colors = androidx.compose.material3.DatePickerDefaults.colors(
+                containerColor = BloopColors.Surface,
+                selectedDayContainerColor = BloopColors.Recovery, selectedDayContentColor = BloopColors.Background,
+                selectedYearContainerColor = BloopColors.Recovery, selectedYearContentColor = BloopColors.Background,
+                todayDateBorderColor = BloopColors.Muted, todayContentColor = BloopColors.OnSurface,
+            ))
+    }
 }
 
 /** Starting values for custom zones: zone 2 = 140–154 bpm, 15 bpm per zone. */

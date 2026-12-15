@@ -18,6 +18,8 @@ object Activities {
         ActivityType("cycling", "Cycling", "bike", "Ride"),
         ActivityType("mountain_biking", "Mountain biking", "bike", "MountainBikeRide"),
         ActivityType("spin", "Indoor cycling", "bike", "VirtualRide"),
+        // A ride to or from work: on Strava a Ride marked as a commute.
+        ActivityType("commute", "Commute", "commute", "Ride"),
         ActivityType("rowing", "Rowing", "row", "Rowing"),
         ActivityType("indoor_rowing", "Indoor rowing", "row", "VirtualRow"),
         ActivityType("swimming", "Swimming", "swim", "Swim"),

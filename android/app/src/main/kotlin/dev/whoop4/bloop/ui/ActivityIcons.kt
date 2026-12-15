@@ -37,6 +37,8 @@ object ActivityIcons {
 
     private val byKey: Map<String, ImageVector> = mapOf(
         "run" to icon("run", c(15f, 4.5f, 1.6f), "M14,8 L11,13", "M11,13 L14,16 L13,21", "M11,13 L8,16 L4,16", "M7,10 L10,8 L14,8 L16,11 L19,11"),
+        // A briefcase: getting to and from work.
+        "commute" to icon("commute", "M3,8 H21 V20 H3 Z", "M8,8 V5 H16 V8", "M3,13 H21", "M11,13 V15 H13 V13"),
         "walk" to icon("walk", c(13f, 4.5f, 1.6f), "M12.5,8 L11.5,14", "M11.5,14 L14,17 L14,21", "M11.5,14 L9,21", "M9,12 L12.5,8.5 L15,12"),
         "hike" to icon("hike", "M2,20 L9,8 L13,14 L16,10 L22,20 Z", "M7,11.5 L9,13 L11,11.5"),
         "bike" to icon("bike", c(6f, 16f, 4f), c(18f, 16f, 4f), "M6,16 L10,9 H15 L18,16", "M10,9 L12.5,16 L15,9", "M8.5,6.5 H11.5", "M10,6.5 L10,9", "M15,9 L14,6 H16.5"),
