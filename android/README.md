@@ -129,6 +129,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **Slide-down sync (0.7.18):** pulling Home slides the page down with a SYNC label above it (green once far enough); letting go there syncs, pushing back up cancels; no spinner. The top-bar sync status is centred.
 - **Rubber-band pull (0.7.19):** the Home pull resists more the further it goes, springs back with a slight bounce, and SYNC pops green with a haptic tick once letting go will sync.
 - **BLOOP (0.7.20):** the app is now called BLOOP, in capitals, on the launcher and everywhere the name is shown.
+- **New repo address (0.7.21):** updates and the Strava upload helper now come from the renamed ArturSiudaMartin/BLOOP repo (the helper's old GitHub Pages link stopped working after the rename).
 
 ### What Phase 8 contains (v0.3.0)
 

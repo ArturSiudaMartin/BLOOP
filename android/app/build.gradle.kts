@@ -11,8 +11,8 @@ android {
         applicationId = "dev.whoop4.bloop"   // differs from the legacy app (dev.whoop4.hr): both install side by side
         minSdk = 26
         targetSdk = 36
-        versionCode = 44
-        versionName = "0.7.20"
+        versionCode = 45
+        versionName = "0.7.21"
     }
 
     buildTypes {

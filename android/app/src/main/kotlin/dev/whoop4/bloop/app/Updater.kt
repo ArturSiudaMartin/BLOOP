@@ -165,8 +165,8 @@ class Updater(private val context: Context, private val settings: Settings, priv
     }
 
     companion object {
-        const val API = "https://api.github.com/repos/ArturSiudaMartin/whoop4-ble"
-        const val RELEASES_PAGE = "https://github.com/ArturSiudaMartin/whoop4-ble/releases"
+        const val API = "https://api.github.com/repos/ArturSiudaMartin/BLOOP"
+        const val RELEASES_PAGE = "https://github.com/ArturSiudaMartin/BLOOP/releases"
         const val TAG_PREFIX = "bloop-v"
         const val CHECK_EVERY_MS = 3_600_000L
 

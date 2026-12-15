@@ -502,7 +502,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
 }
 
 /** Strava's upload helper page on the GitHub Pages site (web/strava.html). */
-private const val STRAVA_HELPER = "https://artursiudamartin.github.io/whoop4-ble/web/strava.html"
+private const val STRAVA_HELPER = "https://artursiudamartin.github.io/BLOOP/web/strava.html"
 
 /**
  * Saves the activity as a .tcx in Downloads/Bloop and opens the upload helper page with its details.
