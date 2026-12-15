@@ -126,6 +126,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **New icon (0.7.15):** a green-to-blue ring around a heart whose pulse rises into an arrow, with a matching one-colour themed icon.
 - **Pull to sync (0.7.16):** pulling down at the top of Home runs Sync now (asks for Bluetooth permission or says to pair first when needed); the spinner stays until the sync ends.
 - **Sync status in the top bar (0.7.17):** any sync shows SYNCING with green dots counting 0–3 left of the alarm button, then SYNC COMPLETE (or FAILED / STOPPED) for 3 s; the Home pull no longer leaves a spinner over the dials and also checks for app updates.
+- **Slide-down sync (0.7.18):** pulling Home slides the page down with a SYNC label above it (green once far enough); letting go there syncs, pushing back up cancels; no spinner. The top-bar sync status is centred.
 
 ### What Phase 8 contains (v0.3.0)
 

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlin.math.abs
@@ -206,6 +207,7 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
             containerColor = Color.Transparent,
             contentColor = BloopColors.OnSurface,
             topBar = {
+              Box {
                 TopAppBar(
                     title = {
                         AnimatedContent(pager.targetPage, label = "title", transitionSpec = {
@@ -217,12 +219,14 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
                         }
                     },
                     actions = {
-                        SyncStatus()
                         IconButton(onClick = onOpenAlarm) { Icon(BloopIcons.Alarm, contentDescription = "Alarm") }
                         IconButton(onClick = onOpenSettings) { Icon(BloopIcons.Settings, contentDescription = "Device settings") }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 )
+                // Centred in the bar's 64 dp row (below the status bar), level with the title and buttons.
+                Box(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).height(64.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { SyncStatus() }
+              }
             },
             bottomBar = {
                 NavigationBar(containerColor = BloopColors.Background, tonalElevation = 0.dp) {
@@ -258,7 +262,7 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
 }
 
 /**
- * Top-bar sync status, left of the alarm button: "SYNCING" with green dots counting 0, 1, 2, 3 and round again while
+ * Top-bar sync status, centred in the bar: "SYNCING" with green dots counting 0, 1, 2, 3 and round again while
  * any sync runs (pull-down on Home, the Sync now button, or the hourly sync), then the result for a few seconds.
  */
 @Composable
@@ -283,7 +287,7 @@ private fun SyncStatus() {
     }
     androidx.compose.animation.AnimatedVisibility(shown != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(400))) {
         val (label, color) = shown ?: return@AnimatedVisibility
-        androidx.compose.foundation.layout.Row(Modifier.padding(end = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             AnimatedContent(label, label = "sync", transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) }) { t ->
                 androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(t, color = color, style = MaterialTheme.typography.labelLarge)

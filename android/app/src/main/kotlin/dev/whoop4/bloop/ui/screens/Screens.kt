@@ -107,8 +107,11 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
     val band by app.band.status.collectAsState()
     val (granted, request) = rememberBluetoothPermission()
     val pull = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
-    // Pull down at the top of Home = Sync now (same as the button in Device settings) plus an update check.
-    // The pull arrow only follows the finger; progress shows as SYNCING in the top bar, so nothing covers the dials.
+    // Pull down at the top of Home: the page slides down with the finger and SYNC appears above it (green once far
+    // enough). Letting go there runs Sync now (same as the button in Device settings) plus an update check; pushing
+    // back up first cancels. Progress then shows as SYNCING in the top bar, so nothing covers the dials.
+    val threshold = androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.PositionalThreshold
+    val thresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { threshold.toPx() }
     androidx.compose.material3.pulltorefresh.PullToRefreshBox(
         isRefreshing = false,
         onRefresh = {
@@ -121,13 +124,16 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
         },
         state = pull,
         indicator = {
-            androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
-                state = pull, isRefreshing = false,
-                modifier = Modifier.align(Alignment.TopCenter),
-                containerColor = BloopColors.SurfaceHigh, color = BloopColors.Recovery,
-            )
+            val f = pull.distanceFraction
+            Text("SYNC", style = MaterialTheme.typography.labelLarge,
+                color = if (f >= 1f) BloopColors.Recovery else BloopColors.Muted,
+                modifier = Modifier.align(Alignment.TopCenter).graphicsLayer {
+                    alpha = (f * 1.4f - 0.2f).coerceIn(0f, 1f)
+                    translationY = f * thresholdPx / 2 - size.height / 2
+                })
         },
     ) {
+    Box(Modifier.graphicsLayer { translationY = pull.distanceFraction * thresholdPx }) {
     Page {
         UpdateCard(onlyWhenAvailable = true)
         val rec = today[MetricKeys.RECOVERY]?.value
@@ -171,6 +177,7 @@ fun HomeScreen(onOpenSession: (Long) -> Unit = {}, onOpenTab: (dev.whoop4.bloop.
         }
         InfoCard("About these numbers", "Measured: heart rate and RR from the band. Derived: fixed formulas on that data (HRV, resting HR). " +
             "Estimate: inferred by Bloop's models (sleep, strain, recovery). Strain uses Bloop's own 0–21 scale.")
+    }
     }
     }
 }
