@@ -1,6 +1,13 @@
 # BLOOP
 
-##### **This project is a passion project to learn about the amazing engineering behind Whoop technology and the work done by @andyguzmaneth. It is not created as a replacement for the use of Whoop subscriptions in full**
+#### **This project is a passion project to learn about the amazing engineering behind Whoop technology and the work done by @andyguzmaneth. It is not created as a replacement for the use of Whoop subscriptions in full**
+
+#### To install ->
+#### Go to releases and most recent tag. Open on android device and install. Accept permissions. Ensure Bluetooth is enabled. Force stop the Whoop app to allow the strap to connect to BLOOP. 
+
+**PRs and addition requests/ideas through email welcome and encouraged.**
+
+-----------------------------------------------------------------------------------------------------------------------------------------
 
 Direct BLE access to the **Whoop 4.0 strap** — pull your own HR / RR-intervals / accelerometer data, fix the firmware RTC when it gets stuck, and stream live HR. **No Whoop subscription required.**
 
