@@ -13,6 +13,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -201,6 +203,11 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
     fun go(d: Dest) { scope.launch { pager.animateScrollToPage(d.ordinal, animationSpec = tween(TAB_MS, easing = Emphasized)) } }
     // Back from another tab returns to Home first.
     BackHandler(enabled = pager.currentPage != Dest.Home.ordinal) { go(Dest.Home) }
+    // An earlier day shown on Home, picked from the calendar under the TODAY title (null = today). Back returns to today.
+    var homeDay by remember { androidx.compose.runtime.mutableStateOf<java.time.LocalDate?>(null) }
+    var calendar by remember { androidx.compose.runtime.mutableStateOf(false) }
+    BackHandler(enabled = pager.currentPage == Dest.Home.ordinal && homeDay != null) { homeDay = null }
+    val homeTitle = homeDay?.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM"))?.uppercase() ?: "TODAY"
 
     Page {
         Scaffold(
@@ -210,12 +217,26 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
               Box {
                 TopAppBar(
                     title = {
-                        AnimatedContent(pager.targetPage, label = "title", transitionSpec = {
-                            val dir = if (targetState > initialState) 1 else -1
-                            (slideInHorizontally(tween(TAB_MS, easing = Emphasized)) { dir * it / 3 } + fadeIn(tween(TAB_MS))) togetherWith
-                                (slideOutHorizontally(tween(TAB_MS, easing = Emphasized)) { -dir * it / 3 } + fadeOut(tween(TAB_MS / 2)))
-                        }) { p ->
-                            Text(if (p == Dest.Home.ordinal) "TODAY" else Dest.entries[p].label.uppercase(), style = MaterialTheme.typography.titleLarge)
+                        AnimatedContent(pager.targetPage to homeTitle, label = "title", transitionSpec = {
+                            if (targetState.first == initialState.first) fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                            else {
+                                val dir = if (targetState.first > initialState.first) 1 else -1
+                                (slideInHorizontally(tween(TAB_MS, easing = Emphasized)) { dir * it / 3 } + fadeIn(tween(TAB_MS))) togetherWith
+                                    (slideOutHorizontally(tween(TAB_MS, easing = Emphasized)) { -dir * it / 3 } + fadeOut(tween(TAB_MS / 2)))
+                            }
+                        }) { (p, title) ->
+                            if (p == Dest.Home.ordinal) {
+                                // Tap to open the calendar of the last month.
+                                androidx.compose.foundation.layout.Row(
+                                    Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                        .clickable { calendar = true }.padding(horizontal = 4.dp, vertical = 2.dp),
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                ) {
+                                    Text(title, style = MaterialTheme.typography.titleLarge,
+                                        color = if (homeDay != null) BloopColors.Recovery else BloopColors.OnSurface)
+                                    Text(" ▾", style = MaterialTheme.typography.titleMedium, color = BloopColors.Muted)
+                                }
+                            } else Text(Dest.entries[p].label.uppercase(), style = MaterialTheme.typography.titleLarge)
                         }
                     },
                     actions = {
@@ -249,7 +270,7 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
             HorizontalPager(pager, Modifier.padding(padding), beyondViewportPageCount = 1, key = { it }) { p ->
                 CompositionLocalProvider(LocalPageActive provides (p == pager.currentPage)) {
                     when (Dest.entries[p]) {
-                        Dest.Home -> HomeScreen(onOpenSession = onOpenSession, onOpenTab = ::go)
+                        Dest.Home -> HomeScreen(onOpenSession = onOpenSession, onOpenTab = ::go, day = homeDay, onBackToToday = { homeDay = null })
                         Dest.Recovery -> RecoveryScreen()
                         Dest.Sleep -> SleepScreen()
                         Dest.Strain -> StrainScreen()
@@ -258,6 +279,9 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
                 }
             }
         }
+        if (calendar) dev.whoop4.bloop.ui.screens.PastDayDialog(homeDay,
+            onPick = { homeDay = it.takeIf { d -> d != java.time.LocalDate.now() }; calendar = false },
+            onDismiss = { calendar = false })
     }
 }
 
