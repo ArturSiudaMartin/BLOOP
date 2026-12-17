@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.remember
@@ -200,6 +201,7 @@ private fun androidx.navigation.NavGraphBuilder.dropDown(
 private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOpenAlarm: () -> Unit) {
     val pager = rememberPagerState { Dest.entries.size }
     val scope = rememberCoroutineScope()
+    val app = dev.whoop4.bloop.app.BloopApplication.from(androidx.compose.ui.platform.LocalContext.current)
     fun go(d: Dest) { scope.launch { pager.animateScrollToPage(d.ordinal, animationSpec = tween(TAB_MS, easing = Emphasized)) } }
     // Back from another tab returns to Home first.
     BackHandler(enabled = pager.currentPage != Dest.Home.ordinal) { go(Dest.Home) }
@@ -241,7 +243,14 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
                     },
                     actions = {
                         IconButton(onClick = onOpenAlarm) { Icon(BloopIcons.Alarm, contentDescription = "Alarm") }
-                        IconButton(onClick = onOpenSettings) { Icon(BloopIcons.Settings, contentDescription = "Device settings") }
+                        val profileMissing by app.settings.profileMissing.collectAsState()
+                        IconButton(onClick = onOpenSettings) {
+                            Box {
+                                Icon(BloopIcons.Settings, contentDescription = if (profileMissing) "Device settings, profile not finished" else "Device settings")
+                                // Date of birth, weight or sex not set yet.
+                                if (profileMissing) dev.whoop4.bloop.ui.screens.AlertDot(Modifier.align(androidx.compose.ui.Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp))
+                            }
+                        }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 )

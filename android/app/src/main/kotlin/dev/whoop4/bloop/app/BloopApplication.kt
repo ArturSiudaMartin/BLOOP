@@ -180,6 +180,11 @@ private val ANALYTICS_VERSION = listOf(
 
 class Settings(c: Context) {
     private val p = c.getSharedPreferences("bloop", Context.MODE_PRIVATE)
+    private val _profileMissing = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** True while date of birth, weight or sex is not set: the settings button and the Profile card show a red dot. */
+    val profileMissing: kotlinx.coroutines.flow.StateFlow<Boolean> = _profileMissing
+    private fun refreshProfile() { _profileMissing.value = birthDate == null || weightKg == null || sex == null }
+    init { refreshProfile() }
     var bandAddress: String?
         get() = p.getString("bandAddress", null)
         set(v) = p.edit().putString("bandAddress", v).apply()
@@ -203,7 +208,7 @@ class Settings(c: Context) {
             p.edit().putLong("birthEpochDay", d.toEpochDay()).remove("age").apply()
             return d
         }
-        set(v) { p.edit().apply { if (v == null) remove("birthEpochDay") else putLong("birthEpochDay", v.toEpochDay()) }.remove("age").apply() }
+        set(v) { p.edit().apply { if (v == null) remove("birthEpochDay") else putLong("birthEpochDay", v.toEpochDay()) }.remove("age").apply(); refreshProfile() }
     /** Whole years today, from [birthDate]. */
     val age: Int?
         get() = birthDate?.let { java.time.Period.between(it, java.time.LocalDate.now()).years }?.takeIf { it > 0 }
@@ -223,7 +228,7 @@ class Settings(c: Context) {
     /** Body weight in kg, for the calorie estimate behind day strain; null = not set (a typical 75 kg is assumed). */
     var weightKg: Double?
         get() = p.getFloat("weightKg", -1f).takeIf { it > 0 }?.toDouble()
-        set(v) = p.edit().putFloat("weightKg", v?.toFloat() ?: -1f).apply()
+        set(v) { p.edit().putFloat("weightKg", v?.toFloat() ?: -1f).apply(); refreshProfile() }
     /** The user's own score parameters fitted from a WHOOP export (JSON), or null = the standard formulas. */
     var scoreParamsJson: String?
         get() = p.getString("scoreParams", null)
@@ -243,7 +248,7 @@ class Settings(c: Context) {
     /** Sex for the calorie formulas: "M", "F", or null = not set (the two formulas are averaged). */
     var sex: String?
         get() = p.getString("sex", null)?.takeIf { it == "M" || it == "F" }
-        set(v) = p.edit().putString("sex", v).apply()
+        set(v) { p.edit().putString("sex", v).apply(); refreshProfile() }
     /** Sync in the background every hour (AutoSync). On unless the user turns it off. */
     var autoSyncEnabled: Boolean
         get() = p.getBoolean("autoSyncEnabled", true)

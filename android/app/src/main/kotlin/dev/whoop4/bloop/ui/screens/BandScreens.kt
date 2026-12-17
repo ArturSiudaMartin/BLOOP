@@ -437,7 +437,8 @@ private fun shareLog(ctx: Context, app: BloopApplication) {
 }
 
 @Composable
-private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary = app.settings.age?.let { "Age $it" }) {
+private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary = app.settings.age?.let { "Age $it" },
+    alert = app.settings.profileMissing.collectAsStateWithLifecycle().value) {
     var dob by remember { mutableStateOf(app.settings.birthDate) }
     var pickingDob by remember { mutableStateOf(false) }
     var maxText by remember { mutableStateOf(app.settings.maxHr?.toString().orEmpty()) }
@@ -564,7 +565,8 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
 
 /** A card whose body opens and closes when its title row is tapped. Starts closed. */
 @Composable
-internal fun Collapsible(title: String, summary: String? = null, content: @Composable () -> Unit) = CardBox(Modifier.fillMaxWidth()) {
+internal fun Collapsible(title: String, summary: String? = null, alert: Boolean = false, content: @Composable () -> Unit) = Box {
+  CardBox(Modifier.fillMaxWidth()) {
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val turn by androidx.compose.animation.core.animateFloatAsState(if (open) -90f else 90f, androidx.compose.animation.core.tween(320), label = "chevron")
     Column {
@@ -591,7 +593,15 @@ internal fun Collapsible(title: String, summary: String? = null, content: @Compo
                 androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)),
         ) { Box(Modifier.padding(top = 10.dp)) { content() } }
     }
+  }
+    // Something here needs the user: a red dot on the card's top-right corner.
+    if (alert) AlertDot(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
 }
+
+/** A small red "needs attention" dot. */
+@Composable
+internal fun AlertDot(modifier: Modifier = Modifier) =
+    Box(modifier.size(9.dp).clip(androidx.compose.foundation.shape.CircleShape).background(BloopColors.Strain))
 
 /** An inline calendar for the date of birth, with Cancel / Set under it. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
