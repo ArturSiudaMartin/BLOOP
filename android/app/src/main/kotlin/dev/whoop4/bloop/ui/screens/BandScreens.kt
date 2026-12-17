@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -260,9 +261,9 @@ fun DeviceScreen() {
         if (!granted) PermissionCard(request)
 
         // ---- band
-        CardBox(Modifier.fillMaxWidth()) {
+        Collapsible("Band", summary = device?.lastBatteryPct?.let { "%.0f%%%s".format(it, if (charging) " · charging" else "") }
+            ?: if (s.active) "connected" else null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Band", style = MaterialTheme.typography.titleMedium)
                 StatusLine(s)
                 Row2("Band", s.name ?: s.address ?: "none chosen")
                 if (s.address != null) Row2("Address", s.address!!)
@@ -299,9 +300,8 @@ fun DeviceScreen() {
         }
 
         // ---- sync
-        CardBox(Modifier.fillMaxWidth()) {
+        Collapsible("Sync", summary = if (s.syncing) "syncing…" else lastComplete?.endedAtUtcMs?.let { fmtTime(it) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Sync", style = MaterialTheme.typography.titleMedium)
                 Row2("Last complete sync", fmtTime(lastComplete?.endedAtUtcMs))
                 s.sync?.let { p ->
                     Row2("Status", if (s.syncing) "running" else p.outcome.lowercase(), if (p.outcome == "FAILED") BloopColors.Strain else BloopColors.OnSurface)
@@ -533,7 +533,8 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                     ) { Text(label, color = if (on) BloopColors.Recovery else BloopColors.OnSurface, style = MaterialTheme.typography.bodyMedium) }
                 }
             }
-                if (sex == null) AlertDot(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp))
+                // Sits in the gap above the pair (it's for the choice, not for Female).
+                if (sex == null) AlertDot(Modifier.align(Alignment.TopEnd).offset(y = (-3).dp).padding(end = 2.dp))
             }
         }
         if (!weightOk) Text("Weight must be 30–250 kg, or leave it empty.", color = BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
