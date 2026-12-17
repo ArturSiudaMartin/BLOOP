@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -452,9 +453,14 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
     val zoneText = remember { (app.settings.zoneBounds ?: DEFAULT_ZONES).map { mutableStateOf(it.toString()) } }
     val bounds = zoneText.map { it.value.toIntOrNull() }
     val zonesValid = bounds.all { it != null && it in 40..240 } && bounds.filterNotNull().zipWithNext().all { (a, b) -> a < b }
+    // What the form holds vs what was last saved: while they differ, the save button gets a gold ring.
+    val form = listOf(dob, maxText.toIntOrNull(), restText.toIntOrNull(), weightText.toDoubleOrNull(), sex,
+        if (customZones && zonesValid) bounds.filterNotNull() else null)
+    var saved by remember { mutableStateOf(form) }
+    val unsaved = form != saved
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Date of birth: tap to pick (the age for the maximum-HR formula follows from it).
-        Row(
+        Box { Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(BloopColors.SurfaceHigh)
                 .clickable { pickingDob = !pickingDob }.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -467,6 +473,8 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                     style = MaterialTheme.typography.bodyLarge)
             }
             dob?.let { Text("${java.time.Period.between(it, java.time.LocalDate.now()).years} y", color = BloopColors.Muted) }
+        }
+            if (dob == null) AlertDot(Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp))
         }
         // The calendar slides open right here, under the date (no pop-up window).
         androidx.compose.animation.AnimatedVisibility(
@@ -501,7 +509,7 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
         if (!maxOk || !restOk) Text("Max HR must be 120–230 bpm and resting HR 30–100 bpm, or leave them empty.",
             color = BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.OutlinedTextField(
+            Box(Modifier.weight(1f)) { androidx.compose.material3.OutlinedTextField(
                 value = weightText,
                 onValueChange = { v -> weightText = v.filter { it.isDigit() || it == '.' }.take(5) },
                 label = { Text("Weight (kg)") },
@@ -509,10 +517,12 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                 isError = !weightOk,
                 singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
+                if (weightText.toDoubleOrNull() == null) AlertDot(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 4.dp))
+            }
             // Sex: tap to choose; tap the chosen one again to clear it.
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.weight(1f).padding(top = 8.dp)) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("M" to "Male", "F" to "Female").forEach { (code, label) ->
                     val on = sex == code
                     Box(
@@ -522,6 +532,8 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                         contentAlignment = Alignment.Center,
                     ) { Text(label, color = if (on) BloopColors.Recovery else BloopColors.OnSurface, style = MaterialTheme.typography.bodyMedium) }
                 }
+            }
+                if (sex == null) AlertDot(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp))
             }
         }
         if (!weightOk) Text("Weight must be 30–250 kg, or leave it empty.", color = BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
@@ -547,19 +559,24 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                 else "Each zone must start higher than the one before (40–240 bpm).",
                 color = if (zonesValid) BloopColors.Muted else BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
         }
+        // A gold ring around the button while there are changes that haven't been saved; with nothing to save it greys out.
+        val ring by androidx.compose.animation.animateColorAsState(if (unsaved) BloopColors.Gold else Color.Transparent, label = "save ring")
+        Box(Modifier.border(2.dp, ring, CircleShape).padding(4.dp)) {
+            PrimaryButton("Save and recompute metrics", enabled = unsaved && (!customZones || zonesValid) && maxOk && restOk && weightOk) {
+                app.settings.maxHr = maxText.toIntOrNull()
+                app.settings.restingHr = restText.toIntOrNull()
+                app.settings.zoneBounds = if (customZones && zonesValid) bounds.filterNotNull() else null
+                app.settings.birthDate = dob
+                app.settings.weightKg = weightText.toDoubleOrNull()
+                app.settings.sex = sex
+                saved = form
+                app.recomputeAll()
+            }
+        }
         Text("Only used on this phone. Leave max and resting HR empty to have BLOOP work them out: max HR from your date of birth " +
             "(or, without an age, from the highest heart rate seen, which makes strain read high) and resting HR from your nights. " +
             "Weight, sex and age give the calories burned, which count towards day strain.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-        PrimaryButton("Save and recompute metrics", enabled = (!customZones || zonesValid) && maxOk && restOk && weightOk) {
-            app.settings.maxHr = maxText.toIntOrNull()
-            app.settings.restingHr = restText.toIntOrNull()
-            app.settings.zoneBounds = if (customZones && zonesValid) bounds.filterNotNull() else null
-            app.settings.birthDate = dob
-            app.settings.weightKg = weightText.toDoubleOrNull()
-            app.settings.sex = sex
-            app.recomputeAll()
-        }
     }
 }
 

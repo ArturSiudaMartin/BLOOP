@@ -26,6 +26,7 @@ object BloopColors {
     val Muted = Color(0xFF8A99A3)
     val Recovery = Color(0xFF16EC6A)   // high recovery / good
     val Caution = Color(0xFFFFDE1A)    // moderate
+    val Gold = Color(0xFFE8B730)       // "tap this" highlight (save button ring)
     val Strain = Color(0xFFFF2D46)     // low recovery / warning red
     val Exertion = Color(0xFF1E9BFF)   // the strain score itself
     val Sleep = Color(0xFF8FB3CC)

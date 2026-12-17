@@ -135,6 +135,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **Fitted scores (0.7.24):** recovery, strain, sleep debt, sleep need, consistency and sleep performance use formulas fitted to WHOOP's own scores (core/analytics ScoreModel.kt, one parameter set). Day strain = workout loads + calories outside workouts; Profile adds weight and sex for the calorie estimate and drops the sleep-need setting. Stored days are recomputed once. Skin temperature and the wrist-motion muscular load are not used.
 - **Tune to your WHOOP data (0.7.25):** Device settings → pick a WHOOP data export (zip or CSVs) and BLOOP re-fits every score formula on the phone (core/analytics WhoopExport + WhoopFit), keeping each fit only if it matches that person's WHOOP numbers at least as well; Back to the standard formulas resets. Also fixes 0.7.24's skipped one-off recompute of past days.
 - **Profile reminder (0.7.26):** while date of birth, weight or sex is missing, a red dot shows on the settings button and on the Profile card (Settings.profileMissing).
+- **Profile fields (0.7.27):** red dots on the missing date of birth, weight or sex field; a gold ring round Save and recompute while there are unsaved changes, and the button greys out when there's nothing to save; the HR note moved below the button.
 
 ### What Phase 8 contains (v0.3.0)
 
