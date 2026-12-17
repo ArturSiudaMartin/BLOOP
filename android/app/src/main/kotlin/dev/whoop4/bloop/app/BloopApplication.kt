@@ -1,5 +1,6 @@
 package dev.whoop4.bloop.app
 
+import kotlinx.coroutines.flow.first
 import android.app.Application
 import android.content.Context
 import dev.whoop4.bloop.ble.BandManager
@@ -95,7 +96,9 @@ class BloopApplication : Application() {
     /** Metrics are recomputed on start (recent days, or everything once) and after every sync, from the run's earliest record. */
     private fun scheduleAnalytics() {
         scope.launch {
-            val a = band.status.value.address ?: return@launch
+            // Wait for the band to be known (it can load a moment after start), so the one-off full recompute after
+            // a formula change isn't skipped.
+            val a = kotlinx.coroutines.withTimeoutOrNull(30_000) { band.status.first { it.address != null } }?.address ?: return@launch
             val now = System.currentTimeMillis()
             val from = if (settings.analyticsBackfilled) now - 2 * DAY_MS
                 else db.samples().earliest(a, dev.whoop4.bloop.data.SampleSource.HISTORICAL) ?: return@launch
@@ -114,8 +117,7 @@ class BloopApplication : Application() {
                     val run = s.sync?.runId?.takeIf { it > 0 }
                     if (a != null && run != null) launch {
                         val from = db.samples().earliestInRun(run) ?: return@launch
-                        analytics.recompute(a, from)
-                        settings.analyticsBackfilled = true
+                        analytics.recompute(a, from)   // only this run's days: the full recompute stays pending if it hasn't run
                         detectWorkouts(a, from)
                     }
                 }
@@ -222,6 +224,22 @@ class Settings(c: Context) {
     var weightKg: Double?
         get() = p.getFloat("weightKg", -1f).takeIf { it > 0 }?.toDouble()
         set(v) = p.edit().putFloat("weightKg", v?.toFloat() ?: -1f).apply()
+    /** The user's own score parameters fitted from a WHOOP export (JSON), or null = the standard formulas. */
+    var scoreParamsJson: String?
+        get() = p.getString("scoreParams", null)
+        set(v) = p.edit().putString("scoreParams", v).apply()
+    /** What the last WHOOP-export fit found (JSON, see ScoreParamsJson.Report). */
+    var scoreFitReport: String?
+        get() = p.getString("scoreFitReport", null)
+        set(v) = p.edit().putString("scoreFitReport", v).apply()
+    private var paramsCache: Pair<String?, dev.whoop4.bloop.analytics.ScoreModel.Params>? = null
+    /** Parameters for every score: the user's fitted ones, else the standard ones. */
+    val scoreParams: dev.whoop4.bloop.analytics.ScoreModel.Params
+        get() {
+            val s = scoreParamsJson
+            paramsCache?.takeIf { it.first == s }?.let { return it.second }
+            return ScoreParamsJson.decode(s).also { paramsCache = s to it }
+        }
     /** Sex for the calorie formulas: "M", "F", or null = not set (the two formulas are averaged). */
     var sex: String?
         get() = p.getString("sex", null)?.takeIf { it == "M" || it == "F" }

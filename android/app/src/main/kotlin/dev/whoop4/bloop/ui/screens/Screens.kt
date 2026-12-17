@@ -1006,6 +1006,7 @@ private fun clockOf(minAfterNoon: Double): String {
 @Composable
 private fun ConsistencyCard(days: List<Pair<LocalDate, Map<String, MetricValueEntity>>>, pick: PickedDay) {
     val zone = ZoneId.systemDefault()
+    val params = BloopApplication.from(LocalContext.current).settings.scoreParams
     val nights = remember(days) {
         days.mapNotNull { (d, m) ->
             val s = m[MetricKeys.SLEEP_START]?.value?.toLong(); val e = m[MetricKeys.SLEEP_END]?.value?.toLong()
@@ -1014,9 +1015,9 @@ private fun ConsistencyCard(days: List<Pair<LocalDate, Map<String, MetricValueEn
     }
     val history = remember(nights) {
         val newest = LocalDate.now(zone)
-        (0L until 14L).map { newest.minusDays(it) }.map { it to SleepConsistency.score(nights, it, zone) }
+        (0L until 14L).map { newest.minusDays(it) }.map { it to SleepConsistency.score(nights, it, zone, params) }
     }
-    val r = remember(nights, pick.day) { SleepConsistency.score(nights, pick.day, zone) }
+    val r = remember(nights, pick.day, params) { SleepConsistency.score(nights, pick.day, zone, params) }
     CardBox(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1118,7 +1119,8 @@ private fun SleepDebtCard(days: List<Pair<LocalDate, Map<String, MetricValueEnti
     val asleep = remember(days) { col(MetricKeys.SLEEP_ASLEEP_MS).mapValues { it.value.toLong() } }
     val need = remember(days) { col(MetricKeys.SLEEP_NEED_MS).mapValues { it.value.toLong() } }
     val strain = remember(days) { col(MetricKeys.STRAIN) }
-    val r = remember(asleep, need, strain, pick.day) { SleepDebt.compute(asleep, need, strain, pick.day) }
+    val params = BloopApplication.from(LocalContext.current).settings.scoreParams
+    val r = remember(asleep, need, strain, pick.day, params) { SleepDebt.compute(asleep, need, strain, pick.day, params) }
     val fmt = DateTimeFormatter.ofPattern("EEE d")
     CardBox(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
