@@ -325,8 +325,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
     val strainResult = remember(hr, maxHr, restHr, custom, type) {
         Strain.of(hr, a.startUtcMs, end + 1,
             restHr?.let { Metric.Derived(it, "stored", 1.0) } ?: Metric.Missing("no resting HR"),
-            maxHr?.let { HrMax(it, "stored", 1.0) }, custom,
-            if (type.muscular) listOf(a.startUtcMs to end + 1) else emptyList()).valueOrNull
+            maxHr?.let { HrMax(it, "stored", 1.0) }, custom).valueOrNull
     }
     val activityStrain = strainResult?.score
 
@@ -377,12 +376,6 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
                 if (hasEffort) EffortToggle(showWatts, if (unit.isSplit) "Pace" else "Speed") { showWatts = it }
             }
         }
-        if (type.muscular && strainResult != null) Text(
-            if (strainResult.muscularMinutes > 0) "Strain includes muscular load from wrist motion: %.0f %% of the total (%.0f min with motion data).".format(
-                100 * strainResult.muscularLoad / strainResult.trimp.coerceAtLeast(1e-9), strainResult.muscularMinutes)
-            else "Muscular load comes from the band's own motion data: sync after the workout to add it to strain.",
-            color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall,
-        )
         CardBox(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Heart rate", style = MaterialTheme.typography.titleMedium)
@@ -819,8 +812,7 @@ private suspend fun activityStrain(app: BloopApplication, a: ActivitySessionEnti
     val type = Activities.of(a.type)
     return Strain.of(hr, a.startUtcMs, end + 1,
         restHr?.let { Metric.Derived(it, "stored", 1.0) } ?: Metric.Missing("no resting HR"),
-        maxHr?.let { HrMax(it, "stored", 1.0) }, app.settings.zoneBounds,
-        if (type.muscular) listOf(a.startUtcMs to end + 1) else emptyList()).valueOrNull?.score
+        maxHr?.let { HrMax(it, "stored", 1.0) }, app.settings.zoneBounds).valueOrNull?.score
 }
 
 @Composable

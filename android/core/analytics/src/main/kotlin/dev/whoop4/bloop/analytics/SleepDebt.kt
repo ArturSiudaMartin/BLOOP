@@ -3,44 +3,41 @@ package dev.whoop4.bloop.analytics
 import java.time.LocalDate
 
 /**
- * Sleep debt: the sleep you still owe from recent nights. Walks the last [WINDOW_NIGHTS] nights, oldest first:
- * each night adds (need − asleep) when you slept less than your need, and pays debt back when you slept more.
- * Debt never goes below zero (you can't bank sleep ahead). Nights without data (band off, not synced) change
- * nothing. The need for the next sleep is your normal need plus the debt.
+ * Sleep debt with the fitted WHOOP model ([ScoreModel.debtMin]): the debt going into a night follows from the night
+ * before, a base of about 25 min plus 0.44 × how far that night fell short of its need (sleeping more than the need
+ * lowers it), between 0 and 127 min. An unrecorded night counts as even. The need for the next sleep then adds the
+ * debt and the day's strain to the base need ([ScoreModel.needMin]).
  */
 object SleepDebt {
     const val WINDOW_NIGHTS = 14
 
-    /** One night in the chain, keyed by the wake-up date. */
+    /** One night in the list, keyed by the wake-up date. */
     data class Entry(
         val date: LocalDate,
         val asleepMs: Long?,      // null = no data for that night
-        val debtBeforeMs: Long,
-        val debtAfterMs: Long,
-    ) {
-        /** Positive = debt added that night, negative = debt paid back. */
-        val changeMs: Long get() = debtAfterMs - debtBeforeMs
-    }
+        val needMs: Long?,        // that night's need, when known
+        val debtAfterMs: Long,    // debt going into the next night
+    )
 
     data class Result(
         val entries: List<Entry>,  // oldest first, one per day in the window
-        val debtMs: Long,          // after the night that ended on the last day
-        val nextNeedMs: Long,      // need + debt
+        val debtMs: Long,          // going into the night after [day]
+        val nextNeedMs: Long,      // need for the night after [day]
     )
 
     /**
-     * Debt as of the morning of [day] (after the night that ended on [day]). [asleep] maps the wake-up date to
-     * time asleep that night.
+     * For the nights ending on the [WINDOW_NIGHTS] days up to [day]. [asleep] and [need] map the wake-up date to that
+     * night's time asleep and need; [strain] maps a date to its day strain.
      */
-    fun compute(asleep: Map<LocalDate, Long>, day: LocalDate, needMs: Long): Result {
-        var debt = 0L
+    fun compute(asleep: Map<LocalDate, Long>, need: Map<LocalDate, Long>, strain: Map<LocalDate, Double>, day: LocalDate,
+                params: ScoreModel.Params = ScoreModel.DEFAULT): Result {
         val entries = (WINDOW_NIGHTS - 1 downTo 0).map { back ->
             val d = day.minusDays(back.toLong())
             val a = asleep[d]?.takeIf { it > 0 }
-            val before = debt
-            if (a != null) debt = maxOf(0L, debt + needMs - a)
-            Entry(d, a, before, debt)
+            val n = need[d]
+            Entry(d, a, n, (ScoreModel.debtMin(n?.let { it / 60_000.0 }, a?.let { it / 60_000.0 }, params) * 60_000).toLong())
         }
-        return Result(entries, debt, needMs + debt)
+        val debt = entries.last().debtAfterMs
+        return Result(entries, debt, (ScoreModel.needMin(debt / 60_000.0, strain[day], p = params) * 60_000).toLong())
     }
 }

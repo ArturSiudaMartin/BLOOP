@@ -196,34 +196,20 @@ object SleepDetector {
 }
 
 /**
- * Sleep performance, WHOOP-style: mostly sufficiency (time asleep ÷ tonight's sleep need, where the need already
- * includes sleep debt and the previous day's strain), plus sleep efficiency (asleep ÷ the sleep period) and sleep
- * consistency. WHOOP doesn't publish its weights; Bloop uses 70 / 15 / 15 (85 / 15 without consistency).
+ * Sleep performance with the fitted WHOOP model ([ScoreModel.sleepPerformance]): mostly how much of tonight's
+ * sleep need you got (time asleep ÷ need, which counts fully up to 65 % and much less above it), plus sleep
+ * efficiency (asleep ÷ the sleep period) and sleep consistency. Stored as 0..1.
  */
 object SleepPerformance {
-    const val METHOD = "sufficiency-efficiency-consistency-v2"
-    const val W_SUFFICIENCY = 0.70
-    const val W_EFFICIENCY = 0.15
-    const val W_CONSISTENCY = 0.15
+    const val METHOD = "whoop-fit-performance-v3"
 
-    fun of(sleep: Metric<SleepResult>, needMs: Long, consistencyPct: Double? = null): Metric<Double> = when (sleep) {
+    fun of(sleep: Metric<SleepResult>, needMs: Long, consistencyPct: Double? = null, params: ScoreModel.Params = ScoreModel.DEFAULT): Metric<Double> = when (sleep) {
         is Metric.Estimated -> {
-            val sufficiency = (sleep.value.asleepMs.toDouble() / needMs).coerceIn(0.0, 1.0)
-            var sum = W_SUFFICIENCY * sufficiency + W_EFFICIENCY * sleep.value.efficiency.coerceIn(0.0, 1.0)
-            var w = W_SUFFICIENCY + W_EFFICIENCY
-            consistencyPct?.let { sum += W_CONSISTENCY * (it / 100).coerceIn(0.0, 1.0); w += W_CONSISTENCY }
-            Metric.Estimated(sum / w, METHOD, sleep.confidence)
+            val pct = ScoreModel.sleepPerformance(sleep.value.asleepMs / 60_000.0, needMs / 60_000.0,
+                sleep.value.efficiency.coerceIn(0.0, 1.0) * 100, consistencyPct, params)
+            Metric.Estimated(pct / 100, METHOD, sleep.confidence)
         }
         is Metric.Missing -> sleep
         else -> Metric.Missing("unsupported sleep input")
-    }
-
-    /**
-     * Tonight's sleep need: the usual need plus sleep debt plus extra after a hard day (WHOOP raises the need with
-     * strain): 4 min per strain point above 8, at most 50 min.
-     */
-    fun needMs(baseNeedMs: Long, debtMs: Long, previousDayStrain: Double?): Long {
-        val strainExtra = previousDayStrain?.let { ((it - 8.0) * 4 * 60_000).coerceIn(0.0, 50.0 * 60_000) } ?: 0.0
-        return baseNeedMs + debtMs + strainExtra.toLong()
     }
 }

@@ -339,9 +339,9 @@ fun RecoveryScreen() {
                 MetricRow("Sleep performance", today[MetricKeys.SLEEP_PERFORMANCE]) { "%.0f%%".format(it * 100) }
             }
         }
-        InfoCard("How recovery works", "Built from the same inputs as WHOOP's: last night's HRV, resting heart rate and respiratory rate, each compared " +
-            "with your previous 28 days, plus sleep performance. HRV counts most (60 %), then resting heart rate (25 %), sleep (15 %) and breathing (10 %), " +
-            "mapped to 1–99 %; 50 % is a typical night for you. HRV and resting heart rate are measured like WHOOP's: 5-minute windows every 30 seconds " +
+        InfoCard("How recovery works", "A model fitted to WHOOP's own recovery scores: last night's HRV, resting heart rate and respiratory rate, each " +
+            "minus your recent baseline (a weighted average of earlier nights, recent ones counting most: half-life 7 days), plus sleep performance, " +
+            "through an S-shaped curve to 1–99 %. HRV counts by far the most, then sleep performance, resting heart rate and breathing. HRV and resting heart rate are measured like WHOOP's: 5-minute windows every 30 seconds " +
             "through your sleep, awake periods left out, with calm (deep-sleep-like) and later windows counting more. Breathing comes from the rhythm " +
             "it puts into your heartbeat. Shown once ${RecoveryModel.MIN_NIGHTS} nights have HRV and resting HR.")
     }
@@ -374,16 +374,15 @@ fun SleepScreen() {
         SleepDebtCard(days, pick)
         ConsistencyCard(days, pick)
         if (pick.isToday) LastNightData(today[MetricKeys.SLEEP_END]?.value?.toLong())
-        InfoCard("How sleep debt works", "Each night you sleep less than your sleep need (Device → Profile) adds the difference to your debt, " +
-            "and each night you sleep more pays it back. Debt never drops below zero: extra sleep can't be saved up for later. Only the last " +
-            "${SleepDebt.WINDOW_NIGHTS} nights count, and nights without data change nothing. The need for your next sleep is your normal need plus the debt.")
-        InfoCard("How sleep consistency works", "Like WHOOP's: how likely you are to be asleep (or awake) at the same time as the day before, " +
-            "over the last ${SleepConsistency.WINDOW_DAYS} days. Each minute of a day is compared with the same minute 24 hours earlier, and the share that " +
-            "match is put on the Sleep Regularity Index scale: same bedtime and wake time every day = 100 %, random sleep times = 0 %. " +
-            "85 %+ is optimal, 70–84 % sufficient, under 70 % poor. Only back-to-back nights are compared.")
-        InfoCard("How sleep performance works", "Like WHOOP's: mostly how much of your sleep need you got (70 %), plus efficiency, the share of the " +
-            "night you were asleep (15 %), and sleep consistency (15 %). Your need for a night is your usual need (Device → Profile) plus your sleep debt " +
-            "plus extra after a hard day (4 min per strain point above 8, up to 50 min).")
+        InfoCard("How sleep debt works", "Fitted to WHOOP's own numbers: the debt going into a night is about 25 min plus 44 % of how far the night " +
+            "before fell short of its need (sleeping past your need lowers it), between 0 and 2 h 7 min. A night without data counts as even.")
+        InfoCard("How sleep need works", "About 7 h 18 min, plus 93 % of your sleep debt, plus 6 min per point of the previous day's strain. " +
+            "Fitted to WHOOP's sleep need.")
+        InfoCard("How sleep consistency works", "Fitted to WHOOP's: how far your bedtime and wake time drift from the previous " +
+            "${SleepConsistency.PREVIOUS_NIGHTS} nights, the night before counting most. No drift ≈ 94 %, and every 6 minutes of drift costs about 1 %. " +
+            "85 %+ is optimal, 70–84 % sufficient, under 70 % poor. Needs at least ${SleepConsistency.MIN_PREVIOUS} of the previous nights.")
+        InfoCard("How sleep performance works", "Fitted to WHOOP's: mostly how much of your sleep need you got, which counts fully up to 65 % of the " +
+            "need and less after that, plus sleep efficiency (the share of the night you were asleep) and sleep consistency.")
         InfoCard("How sleep is detected", "The sleep period comes from wrist motion (arm-angle method of van Hees et al.): the longest quiet period " +
             "between 18:00 and 14:00. Inside it, like WHOOP, every 30 seconds is scored from movement and heart rate together: you're awake when your " +
             "arm moves and your heart rate rises above its sleeping level, or when you keep moving for 2 minutes. Turning over with a steady heart rate " +
@@ -446,17 +445,20 @@ fun StrainScreen() {
                 if (maxBpm == null || restBpm == null) Text("Not known yet: enter them in Device settings → Profile, or set your date of birth and sync a night.",
                     color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
                 MetricRow("Average heart rate", today[MetricKeys.HR_AVG]) { "%.0f bpm".format(it) }
-                MetricRow("TRIMP (Banister)", today[MetricKeys.TRIMP]) { "%.0f".format(it) }
+                MetricRow("Workout load", today[MetricKeys.TRIMP]) { "%.1f".format(it) }
+                MetricRow("Calories burned", today[MetricKeys.CALORIES]) { "%,.0f kcal".format(it) }
+                if (app.settings.weightKg == null || app.settings.sex == null) Text("Add your weight and sex in Device settings → Profile for accurate calories (they feed strain).",
+                    color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
                 Text("Minutes only count once the band's data is on the phone: sync after a workout (or record it with Go live). " +
                     "If strain looks off, check the max and resting heart rate used above.",
                     color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 if (pick.isToday) SecondaryButton("Recalculate today", Modifier.fillMaxWidth()) { app.recomputeToday() }
             }
         }
-        InfoCard("How strain works", "Every second of the day is weighted by how hard your heart works: heart-rate reserve, " +
-            "(HR − resting) / (max − resting), with Banister's TRIMP weighting, so a minute near max counts about 7× a brisk walk and " +
-            "sitting adds nothing. The total is mapped to 0–21 on a curve tuned to read like WHOOP's day strain: an ordinary day ≈ 6, " +
-            "plus an easy hour's run ≈ 13, a long hard day 18+. " + (if (app.settings.zoneBounds != null) "Your custom zones change the time in zones shown above, not the score. " else "") +
+        InfoCard("How strain works", "A model fitted to WHOOP's own strain scores. Each activity's minutes are weighted by heart-rate zone " +
+            "(a minute in zone 5 counts about 12× one below zone 1) into a workout load. Day strain adds up the loads of the day's activities plus the " +
+            "calories you burn outside them (from heart rate, weight, age and sex), on a 0–21 curve that gets harder to climb: a quiet day ≈ 6. " +
+            "Workouts only count fully when they're activities in BLOOP (recorded, or detected and kept). " + (if (app.settings.zoneBounds != null) "Your custom zones change the time in zones shown above, not the score. " else "") +
             "Zones are heart-rate reserve too: zone 1 starts at 50 % of the way from resting to max, each zone 10 % more. " +
             "Max heart rate comes from your date of birth (208 − 0.7 × age, the Tanaka formula) unless you enter it; " +
             "an accurate max matters most, so set it in Device settings → Profile if you know it.")
@@ -1023,14 +1025,14 @@ private fun ConsistencyCard(days: List<Pair<LocalDate, Map<String, MetricValueEn
                     color = r?.let { consistencyColor(it.score) } ?: BloopColors.Muted)
             }
             if (r == null) {
-                Text("Needs this night, the night before and one more back-to-back pair in the last ${SleepConsistency.WINDOW_DAYS} days.",
+                Text("Needs this night and at least ${SleepConsistency.MIN_PREVIOUS} of the ${SleepConsistency.PREVIOUS_NIGHTS} nights before it.",
                     color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             } else {
                 Text(consistencyMeaning(r.score), color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
                 ConsistencyChart(r)
                 Row2("Average bedtime", clockOf(r.avgBedMin) + "  (± ${Math.round(r.bedtimeSdMin)} min)")
                 Row2("Average wake time", clockOf(r.avgWakeMin) + "  (± ${Math.round(r.wakeSdMin)} min)")
-                Row2("Same state as the day before", "%.0f%% of minutes".format(r.matchPct))
+                Row2("Drift from previous nights", "bed ${Math.round(r.bedDriftMin)} min · wake ${Math.round(r.wakeDriftMin)} min")
             }
             if (history.any { it.second != null }) Dropdown("Last 14 nights") {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1103,21 +1105,20 @@ private fun ConsistencyChart(r: SleepConsistency.Result) {
 
 // ------------------------------------------------------------------ sleep debt
 
-/** Green under 1 h, yellow under 3 h, red from 3 h. */
+/** Green under 45 min, yellow under 1.5 h, red from 1.5 h (the fitted debt tops out at 2 h 7 min). */
 internal fun debtColor(ms: Long): Color = when {
-    ms < 3_600_000L -> BloopColors.Recovery
-    ms < 3 * 3_600_000L -> BloopColors.Caution
+    ms < 45 * 60_000L -> BloopColors.Recovery
+    ms < 90 * 60_000L -> BloopColors.Caution
     else -> BloopColors.Strain
 }
 
 @Composable
 private fun SleepDebtCard(days: List<Pair<LocalDate, Map<String, MetricValueEntity>>>, pick: PickedDay) {
-    val app = BloopApplication.from(LocalContext.current)
-    val needMs = (app.settings.sleepNeedHours * 3_600_000).toLong()
-    val asleep = remember(days) {
-        days.mapNotNull { (d, m) -> m[MetricKeys.SLEEP_ASLEEP_MS]?.value?.toLong()?.let { d to it } }.toMap()
-    }
-    val r = remember(asleep, pick.day, needMs) { SleepDebt.compute(asleep, pick.day, needMs) }
+    fun col(key: String) = days.mapNotNull { (d, m) -> m[key]?.value?.let { d to it } }.toMap()
+    val asleep = remember(days) { col(MetricKeys.SLEEP_ASLEEP_MS).mapValues { it.value.toLong() } }
+    val need = remember(days) { col(MetricKeys.SLEEP_NEED_MS).mapValues { it.value.toLong() } }
+    val strain = remember(days) { col(MetricKeys.STRAIN) }
+    val r = remember(asleep, need, strain, pick.day) { SleepDebt.compute(asleep, need, strain, pick.day) }
     val fmt = DateTimeFormatter.ofPattern("EEE d")
     CardBox(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1126,7 +1127,6 @@ private fun SleepDebtCard(days: List<Pair<LocalDate, Map<String, MetricValueEnti
                 Text(if (asleep.isEmpty()) "—" else if (r.debtMs == 0L) "None" else fmtDuration(r.debtMs.toDouble()),
                     style = MaterialTheme.typography.headlineMedium, color = if (asleep.isEmpty()) BloopColors.Muted else debtColor(r.debtMs))
             }
-            Row2("Your usual sleep need", fmtDuration(needMs.toDouble()))
             Row2(if (pick.isToday) "Sleep needed tonight" else "Sleep needed the next night", fmtDuration(r.nextNeedMs.toDouble()),
                 valueColor = if (r.debtMs > 0) debtColor(r.debtMs) else BloopColors.OnSurface)
             if (r.entries.any { it.asleepMs != null }) Dropdown("Last ${SleepDebt.WINDOW_NIGHTS} nights") { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1135,8 +1135,8 @@ private fun SleepDebtCard(days: List<Pair<LocalDate, Map<String, MetricValueEnti
                     val st = MaterialTheme.typography.labelSmall
                     Text("Night", color = BloopColors.Muted, modifier = Modifier.width(64.dp), style = st)
                     Text("Asleep", color = BloopColors.Muted, modifier = Modifier.weight(1f), style = st)
-                    Text("Added / paid", color = BloopColors.Muted, modifier = Modifier.width(92.dp), textAlign = TextAlign.End, style = st)
-                    Text("Debt", color = BloopColors.Muted, modifier = Modifier.width(72.dp), textAlign = TextAlign.End, style = st)
+                    Text("Need", color = BloopColors.Muted, modifier = Modifier.width(80.dp), textAlign = TextAlign.End, style = st)
+                    Text("Debt after", color = BloopColors.Muted, modifier = Modifier.width(80.dp), textAlign = TextAlign.End, style = st)
                 }
                 r.entries.asReversed().forEach { e ->
                     val rowMod = Modifier.fillMaxWidth()
@@ -1144,19 +1144,18 @@ private fun SleepDebtCard(days: List<Pair<LocalDate, Map<String, MetricValueEnti
                         .then(if (e.asleepMs != null) Modifier.clickable { pick.open(e.date) } else Modifier)
                         .padding(vertical = 3.dp)
                     val st = MaterialTheme.typography.bodyMedium
+                    val short = e.asleepMs.let { a -> e.needMs.let { n -> a != null && n != null && a < n } }
                     Row(rowMod, verticalAlignment = Alignment.CenterVertically) {
                         Text(e.date.format(fmt), color = BloopColors.Muted, modifier = Modifier.width(64.dp), style = st)
                         Text(e.asleepMs?.let { fmtDuration(it.toDouble()) } ?: "no data", modifier = Modifier.weight(1f), style = st,
-                            color = if (e.asleepMs == null) BloopColors.Muted else BloopColors.OnSurface)
-                        val c = e.changeMs
-                        Text(when { e.asleepMs == null -> "—"; c > 0 -> "+" + fmtDuration(c.toDouble()); c < 0 -> "−" + fmtDuration(-c.toDouble()); else -> "0" },
-                            color = when { c > 0 -> BloopColors.Strain; c < 0 -> BloopColors.Recovery; else -> BloopColors.Muted },
-                            modifier = Modifier.width(92.dp), textAlign = TextAlign.End, style = st)
-                        Text(if (e.debtAfterMs == 0L) "0" else fmtDuration(e.debtAfterMs.toDouble()), modifier = Modifier.width(72.dp),
-                            textAlign = TextAlign.End, style = st)
+                            color = when { e.asleepMs == null -> BloopColors.Muted; short -> BloopColors.Strain; else -> BloopColors.Recovery })
+                        Text(e.needMs?.let { fmtDuration(it.toDouble()) } ?: "—", color = BloopColors.Muted,
+                            modifier = Modifier.width(80.dp), textAlign = TextAlign.End, style = st)
+                        Text(if (e.debtAfterMs == 0L) "0" else fmtDuration(e.debtAfterMs.toDouble()), modifier = Modifier.width(80.dp),
+                            color = debtColor(e.debtAfterMs), textAlign = TextAlign.End, style = st)
                     }
                 }
-                Text("Red = debt added that night, green = debt paid back.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
+                Text("Red = slept less than that night's need, green = met it.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
             } }
         }
     }

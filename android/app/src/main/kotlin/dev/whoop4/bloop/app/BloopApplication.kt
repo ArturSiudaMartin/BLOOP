@@ -174,7 +174,7 @@ class BloopApplication : Application() {
 private val ANALYTICS_VERSION = listOf(
     dev.whoop4.bloop.analytics.Strain.METHOD, dev.whoop4.bloop.analytics.SleepDetector.METHOD, dev.whoop4.bloop.analytics.Hrv.METHOD,
     dev.whoop4.bloop.analytics.RestingHr.METHOD, dev.whoop4.bloop.analytics.Recovery.METHOD, dev.whoop4.bloop.analytics.SleepPerformance.METHOD,
-).joinToString("+") + "+day-replace"
+    dev.whoop4.bloop.analytics.ScoreModel.VERSION).joinToString("+") + "+day-replace"
 
 class Settings(c: Context) {
     private val p = c.getSharedPreferences("bloop", Context.MODE_PRIVATE)
@@ -218,10 +218,14 @@ class Settings(c: Context) {
         get() = p.getString("zoneBounds", null)?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 5 && it.zipWithNext().all { (a, b) -> a < b } }
         set(v) = p.edit().putString("zoneBounds", v?.joinToString(",")).apply()
 
-    /** Sleep need for sleep performance; 8 h unless the user changes it. */
-    var sleepNeedHours: Double
-        get() = p.getFloat("sleepNeedHours", 8f).toDouble()
-        set(v) = p.edit().putFloat("sleepNeedHours", v.toFloat()).apply()
+    /** Body weight in kg, for the calorie estimate behind day strain; null = not set (a typical 75 kg is assumed). */
+    var weightKg: Double?
+        get() = p.getFloat("weightKg", -1f).takeIf { it > 0 }?.toDouble()
+        set(v) = p.edit().putFloat("weightKg", v?.toFloat() ?: -1f).apply()
+    /** Sex for the calorie formulas: "M", "F", or null = not set (the two formulas are averaged). */
+    var sex: String?
+        get() = p.getString("sex", null)?.takeIf { it == "M" || it == "F" }
+        set(v) = p.edit().putString("sex", v).apply()
     /** Sync in the background every hour (AutoSync). On unless the user turns it off. */
     var autoSyncEnabled: Boolean
         get() = p.getBoolean("autoSyncEnabled", true)

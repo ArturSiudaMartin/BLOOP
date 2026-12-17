@@ -442,7 +442,9 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
     var restText by remember { mutableStateOf(app.settings.restingHr?.toString().orEmpty()) }
     val maxOk = maxText.isEmpty() || maxText.toIntOrNull() in 120..230
     val restOk = restText.isEmpty() || restText.toIntOrNull() in 30..100
-    var need by remember { mutableStateOf(app.settings.sleepNeedHours) }
+    var weightText by remember { mutableStateOf(app.settings.weightKg?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() }.orEmpty()) }
+    val weightOk = weightText.isEmpty() || weightText.toDoubleOrNull()?.let { it in 30.0..250.0 } == true
+    var sex by remember { mutableStateOf(app.settings.sex) }
     var customZones by remember { mutableStateOf(app.settings.zoneBounds != null) }
     val zoneText = remember { (app.settings.zoneBounds ?: DEFAULT_ZONES).map { mutableStateOf(it.toString()) } }
     val bounds = zoneText.map { it.value.toIntOrNull() }
@@ -495,12 +497,31 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
         }
         if (!maxOk || !restOk) Text("Max HR must be 120–230 bpm and resting HR 30–100 bpm, or leave them empty.",
             color = BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Sleep need", modifier = Modifier.weight(1f))
-            TextButton({ need = (need - 0.25).coerceAtLeast(5.0) }) { Text("−") }
-            Text("%dh %02dm".format(need.toInt(), ((need % 1) * 60).toInt()))
-            TextButton({ need = (need + 0.25).coerceAtMost(12.0) }) { Text("+") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(
+                value = weightText,
+                onValueChange = { v -> weightText = v.filter { it.isDigit() || it == '.' }.take(5) },
+                label = { Text("Weight (kg)") },
+                placeholder = { Text("not set") },
+                isError = !weightOk,
+                singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+            )
+            // Sex: tap to choose; tap the chosen one again to clear it.
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("M" to "Male", "F" to "Female").forEach { (code, label) ->
+                    val on = sex == code
+                    Box(
+                        Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (on) BloopColors.Recovery.copy(alpha = 0.22f) else BloopColors.SurfaceHigh)
+                            .clickable { sex = if (on) null else code },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(label, color = if (on) BloopColors.Recovery else BloopColors.OnSurface, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
         }
+        if (!weightOk) Text("Weight must be 30–250 kg, or leave it empty.", color = BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Custom heart-rate zones")
@@ -524,14 +545,16 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                 color = if (zonesValid) BloopColors.Muted else BloopColors.Strain, style = MaterialTheme.typography.labelSmall)
         }
         Text("Only used on this phone. Leave max and resting HR empty to have BLOOP work them out: max HR from your date of birth " +
-            "(or, without an age, from the highest heart rate seen, which makes strain read high) and resting HR from your nights.",
+            "(or, without an age, from the highest heart rate seen, which makes strain read high) and resting HR from your nights. " +
+            "Weight, sex and age give the calories burned, which count towards day strain.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-        PrimaryButton("Save and recompute metrics", enabled = (!customZones || zonesValid) && maxOk && restOk) {
+        PrimaryButton("Save and recompute metrics", enabled = (!customZones || zonesValid) && maxOk && restOk && weightOk) {
             app.settings.maxHr = maxText.toIntOrNull()
             app.settings.restingHr = restText.toIntOrNull()
             app.settings.zoneBounds = if (customZones && zonesValid) bounds.filterNotNull() else null
             app.settings.birthDate = dob
-            app.settings.sleepNeedHours = need
+            app.settings.weightKg = weightText.toDoubleOrNull()
+            app.settings.sex = sex
             app.recomputeAll()
         }
     }

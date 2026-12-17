@@ -1,6 +1,7 @@
 package dev.whoop4.bloop.app
 
 import androidx.room.withTransaction
+import dev.whoop4.bloop.analytics.Calories
 import dev.whoop4.bloop.analytics.HeartRateMax
 import dev.whoop4.bloop.analytics.HrMax
 import dev.whoop4.bloop.analytics.HrPoint
@@ -9,8 +10,8 @@ import dev.whoop4.bloop.analytics.NightAnalyzer
 import dev.whoop4.bloop.analytics.NightValues
 import dev.whoop4.bloop.analytics.Recovery
 import dev.whoop4.bloop.analytics.RrPoint
+import dev.whoop4.bloop.analytics.ScoreModel
 import dev.whoop4.bloop.analytics.SleepConsistency
-import dev.whoop4.bloop.analytics.SleepDebt
 import dev.whoop4.bloop.analytics.SleepDetector
 import dev.whoop4.bloop.analytics.SleepPerformance
 import dev.whoop4.bloop.analytics.SleepState
@@ -37,7 +38,8 @@ object MetricKeys {
     const val SLEEP_ASLEEP_MS = "sleep_asleep_ms"
     const val SLEEP_AWAKE_MS = "sleep_awake_ms"
     const val SLEEP_PERFORMANCE = "sleep_performance" // 0..1
-    const val SLEEP_NEED_MS = "sleep_need_ms"         // need for that night: usual + debt + strain
+    const val SLEEP_NEED_MS = "sleep_need_ms"         // need for that night: base + debt + yesterday's strain
+    const val SLEEP_DEBT_MS = "sleep_debt_ms"         // debt going into that night
     const val SLEEP_EFFICIENCY = "sleep_efficiency"   // 0..1, asleep ÷ sleep period
     const val SLEEP_CONSISTENCY = "sleep_consistency" // 0..100, as used in sleep performance
     const val SLEEP_DISTURBANCES = "sleep_disturbances"
@@ -47,7 +49,8 @@ object MetricKeys {
     const val RHR = "resting_hr"
     const val RECOVERY = "recovery"                   // 1..99
     const val STRAIN = "strain"                       // Bloop 0..21
-    const val TRIMP = "trimp"
+    const val TRIMP = "trimp"                         // workout load of the day (fitted zone weights)
+    const val CALORIES = "calories"                   // kcal burned that day (so far, for today)
     const val HR_P999 = "hr_p999"                     // the day's 99.9th percentile HR, for the observed-max estimate
     const val HR_AVG = "hr_avg"
     const val STRAIN_DATA_MIN = "strain_data_min"     // minutes of the day with heart rate
@@ -121,14 +124,14 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         val byDay = history.groupBy { Instant.ofEpochMilli(it.periodStartUtcMs).atZone(zone).toLocalDate().toEpochDay() }
         fun past(d: LocalDate, k: String) = byDay[d.toEpochDay()]?.firstOrNull { it.key == k }?.value
 
-        // ---- night. Sleep need (WHOOP-style): usual need + sleep debt before this night + extra after a hard day.
-        val baseNeed = (settings.sleepNeedHours * 3_600_000).toLong()
-        val asleepBefore = (1L..SleepDebt.WINDOW_NIGHTS.toLong()).mapNotNull { b -> val d = day.minusDays(b); past(d, MetricKeys.SLEEP_ASLEEP_MS)?.let { d to it.toLong() } }.toMap()
-        val debtBefore = SleepDebt.compute(asleepBefore, day.minusDays(1), baseNeed).debtMs
-        val needMs = SleepPerformance.needMs(baseNeed, debtBefore, past(day.minusDays(1), MetricKeys.STRAIN))
+        // ---- night (fitted WHOOP model): debt from last night's shortfall, need from the debt and yesterday's strain.
+        val yesterday = day.minusDays(1)
+        val debtMin = ScoreModel.debtMin(past(yesterday, MetricKeys.SLEEP_NEED_MS)?.div(60_000), past(yesterday, MetricKeys.SLEEP_ASLEEP_MS)?.div(60_000))
+        val strains = history.filter { it.key == MetricKeys.STRAIN }.map { it.value }
+        val needMs = (ScoreModel.needMin(debtMin, past(yesterday, MetricKeys.STRAIN) ?: strains.takeIf { it.isNotEmpty() }?.average()) * 60_000).toLong()
         val analysed = NightAnalyzer.analyze(hr, rr, nightFrom, nightTo, needMs)
         val consistency = analysed.sleep.valueOrNull?.let { tonight ->
-            val nights = (1L until SleepConsistency.WINDOW_DAYS.toLong()).mapNotNull { b ->
+            val nights = (1L..SleepConsistency.PREVIOUS_NIGHTS.toLong()).mapNotNull { b ->
                 val d = day.minusDays(b)
                 val s = past(d, MetricKeys.SLEEP_START); val e = past(d, MetricKeys.SLEEP_END)
                 if (s != null && e != null) d to SleepConsistency.Night(s.toLong(), e.toLong()) else null
@@ -157,9 +160,11 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
             put(MetricKeys.SLEEP_AWAKE_MS, s.awakeMs.toDouble(), MetricKind.ESTIMATED, sleep.method, sleep.confidence)
             put(MetricKeys.SLEEP_EFFICIENCY, s.efficiency, MetricKind.ESTIMATED, sleep.method, sleep.confidence)
             put(MetricKeys.SLEEP_DISTURBANCES, s.disturbances.toDouble(), MetricKind.ESTIMATED, sleep.method, sleep.confidence)
-            put(MetricKeys.SLEEP_NEED_MS, needMs.toDouble(), MetricKind.DERIVED, "need+debt+strain", null)
-            consistency?.let { put(MetricKeys.SLEEP_CONSISTENCY, it, MetricKind.DERIVED, "sri-4-days", null) }
+            consistency?.let { put(MetricKeys.SLEEP_CONSISTENCY, it, MetricKind.DERIVED, ScoreModel.VERSION, null) }
         }
+        // Need and debt are kept for every day, so the next day's debt always has last night's need.
+        put(MetricKeys.SLEEP_NEED_MS, needMs.toDouble(), MetricKind.DERIVED, ScoreModel.VERSION, null)
+        put(MetricKeys.SLEEP_DEBT_MS, debtMin * 60_000, MetricKind.DERIVED, ScoreModel.VERSION, null)
         putMetric(MetricKeys.RESP_RATE, night.respiratoryRate)
         putMetric(MetricKeys.SLEEP_PERFORMANCE, night.performance)
         when (val h = night.hrv) {
@@ -174,10 +179,10 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         // ---- recovery, against the stored previous 28 nights
         val nights = byDay.map { (d, vs) ->
             fun v(k: String) = vs.firstOrNull { it.key == k }?.value
-            NightValues(d, v(MetricKeys.HRV_LN_RMSSD), v(MetricKeys.RHR), v(MetricKeys.SLEEP_PERFORMANCE), v(MetricKeys.RESP_RATE))
+            NightValues(d, v(MetricKeys.HRV_LN_RMSSD), v(MetricKeys.RHR), v(MetricKeys.SLEEP_PERFORMANCE), v(MetricKeys.RESP_RATE), v(MetricKeys.HRV_RMSSD))
         }
         val tonight = NightValues(day.toEpochDay(), night.hrv.valueOrNull?.lnRmssd, night.restingHr.valueOrNull?.bpm, night.performance.valueOrNull,
-            night.respiratoryRate.valueOrNull)
+            night.respiratoryRate.valueOrNull, night.hrv.valueOrNull?.rmssdMs)
         val recovery = Recovery.of(tonight, nights, (night.hrv as? Metric.Derived)?.confidence ?: 0.0)
         (recovery as? Metric.Estimated)?.let { put(MetricKeys.RECOVERY, it.value.score, MetricKind.ESTIMATED, it.method, it.confidence) }
 
@@ -192,12 +197,21 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         }
         val restingForStrain = restingBaseline(nights, night.restingHr.valueOrNull?.bpm)
         val maxForStrain = maxHr(history, dayHr)
-        val muscularWindows = Activities.muscularWindows(db.activities().overlapping(dayStart, dayEnd)
-            .filter { it.deviceAddress == null || it.deviceAddress == device }, now)
-        val strain = Strain.of(dayHr, dayStart, minOf(dayEnd, now), restingForStrain, maxForStrain, settings.zoneBounds, muscularWindows)
+        // Day strain (fitted WHOOP model): the workouts' loads plus the calories burned outside them.
+        val until = minOf(dayEnd, now)
+        val body = Calories.Body(settings.weightKg, settings.age, settings.sex)
+        val workouts = db.activities().overlapping(dayStart, dayEnd).filter { it.deviceAddress == null || it.deviceAddress == device }
+            .map { maxOf(it.startUtcMs, dayStart) to minOf(it.endUtcMs ?: now, until) }.filter { it.second > it.first }
+        val strain = Strain.of(dayHr, dayStart, until, restingForStrain, maxForStrain, settings.zoneBounds)
+        val workoutLoad = workouts.sumOf { (a, b) -> Strain.of(dayHr, a, b, restingForStrain, maxForStrain).valueOrNull?.load ?: 0.0 }
+        val dayKcal = Calories.of(dayHr, dayStart, until, body)
+        val workoutKcal = workouts.sumOf { (a, b) -> Calories.of(dayHr, a, b, body) }
+        val dayStrain = ScoreModel.dayStrain(workoutLoad, dayKcal - workoutKcal)
         if (strain is Metric.Estimated) {
-            put(MetricKeys.STRAIN, strain.value.score, MetricKind.ESTIMATED, strain.method, strain.confidence)
-            put(MetricKeys.TRIMP, strain.value.trimp, MetricKind.ESTIMATED, strain.method, strain.confidence)
+            val conf = strain.confidence * (if (settings.weightKg != null && settings.sex != null) 1.0 else 0.8)
+            put(MetricKeys.STRAIN, dayStrain, MetricKind.ESTIMATED, ScoreModel.VERSION, conf)
+            put(MetricKeys.TRIMP, workoutLoad, MetricKind.ESTIMATED, ScoreModel.VERSION, conf)
+            put(MetricKeys.CALORIES, dayKcal, MetricKind.ESTIMATED, "schofield+keytel", conf)
             for (z in 1..5) put(MetricKeys.zoneMinutes(z), strain.value.zoneMinutes[z], MetricKind.DERIVED, if (settings.zoneBounds != null) "custom-bpm" else "pct-hrmax", null)
             put(MetricKeys.STRAIN_DATA_MIN, strain.value.minutesWithData, MetricKind.DERIVED, "coverage", null)
             put(MetricKeys.STRAIN_LAST_MS, strain.value.lastSampleMs.toDouble(), MetricKind.MEASURED, "band", null)
@@ -208,8 +222,8 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         restingForStrain.valueOrNull?.let { put(MetricKeys.ZONE_REST, it, MetricKind.DERIVED, restingForStrain.methodOrEmpty(), null) }
         maxForStrain?.let { put(MetricKeys.ZONE_MAX, it.bpm, MetricKind.DERIVED, it.source, null) }
         log.i("analytics $day strain: ${storedDayHr.size} stored + ${liveFill.size} live samples, " + when (strain) {
-            is Metric.Estimated -> "%.1f (cardio %.0f + muscular %.0f over %.0f min), zones %s min, data %.0f min".format(strain.value.score,
-                strain.value.cardioTrimp, strain.value.muscularLoad, strain.value.muscularMinutes,
+            is Metric.Estimated -> "%.1f (%d workout(s) load %.1f, %.0f kcal of which %.0f in workouts), zones %s min, data %.0f min".format(dayStrain,
+                workouts.size, workoutLoad, dayKcal, workoutKcal,
                 (1..5).joinToString("/") { "%.0f".format(strain.value.zoneMinutes[it]) }, strain.value.minutesWithData)
             is Metric.Missing -> "none: ${strain.reason}"
             else -> "?"

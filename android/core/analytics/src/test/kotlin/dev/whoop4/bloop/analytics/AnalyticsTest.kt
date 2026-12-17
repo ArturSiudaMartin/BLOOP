@@ -6,6 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -242,12 +243,6 @@ class RespiratoryRateTest {
 }
 
 class SleepPerformanceTest {
-    @Test fun needAddsDebtAndStrain() {
-        assertEquals(8 * HOUR + 30 * MIN, SleepPerformance.needMs(8 * HOUR, 30 * MIN, 5.0))
-        assertEquals(8 * HOUR + 40 * MIN, SleepPerformance.needMs(8 * HOUR, 0, 18.0))
-        assertEquals(8 * HOUR + 50 * MIN, SleepPerformance.needMs(8 * HOUR, 0, 21.0))
-    }
-
     @Test fun consistencyCounts() {
         val sleep = SleepDetector.detect(SyntheticNight().hr, 0, 20 * HOUR)
         val good = SleepPerformance.of(sleep, 8 * HOUR, 95.0).valueOrNull!!
@@ -283,21 +278,21 @@ class StrainTest {
         assertEquals(5, Zones.ofMax(175, 190.0))   // 92 %
     }
 
-    private fun w(hr: Int) = Strain.weight((hr - 60.0) / 130.0)
+    private val zw = ScoreModel.DEFAULT.zoneWeights
 
-    @Test fun displayMinutesAndBanisterTrimp() {
+    @Test fun displayMinutesAndLoad() {
         // 140 bpm with rest 60 / max 190: HRR 61.5 %, so zone 2 (zones are on heart-rate reserve)
         val pts = (0 until 600).map { HrPoint(it * 1000L, 140) }
         val s = Strain.of(pts, 0, HOUR, Metric.Derived(60.0, "t", 1.0), max) as Metric.Estimated
         assertEquals(10.0, s.value.zoneMinutes[2], 0.05)
-        assertEquals(10 * w(140), s.value.trimp, 0.01)
+        assertEquals(10 * zw[2], s.value.load, 0.01)
         assertEquals(10.0, s.value.minutesWithData, 0.05)
     }
 
-    @Test fun restingSecondsAddNothing() {
-        val pts = (0 until 3600).map { HrPoint(it * 1000L, 90) }   // HRR 23 %, below the floor
+    @Test fun belowZoneOneCountsALittle() {
+        val pts = (0 until 3600).map { HrPoint(it * 1000L, 90) }   // HRR 23 %, below zone 1
         val s = Strain.of(pts, 0, HOUR, Metric.Derived(60.0, "t", 1.0), max) as Metric.Estimated
-        assertEquals(0.0, s.value.trimp, 1e-9)
+        assertEquals(60 * zw[0], s.value.load, 0.01)
     }
 
     @Test fun customZonesOnlyChangeDisplay() {
@@ -307,53 +302,26 @@ class StrainTest {
         assertEquals(2, Zones.ofBounds(154, b))
         assertEquals(3, Zones.ofBounds(155, b))
         assertEquals(5, Zones.ofBounds(200, b))
-        // under zone 1 still counts towards strain
-        val pts = (0 until 600).map { HrPoint(it * 1000L, 110) }
+        // 130 bpm: custom zone 1, but HRR 53.8 % = zone 1 too; 120 bpm: custom zone 0, HRR 46 % = below zone 1
+        val pts = (0 until 600).map { HrPoint(it * 1000L, 120) }
         val s = Strain.of(pts, 0, HOUR, Metric.Derived(60.0, "t", 1.0), max, b) as Metric.Estimated
         assertEquals(10.0, s.value.zoneMinutes[0], 0.05)
-        assertEquals(10 * w(110), s.value.trimp, 0.01)
+        assertEquals(10 * zw[0], s.value.load, 0.01)
         // no rest/max: custom zones imply a max, rest defaults
         assertTrue(Strain.of(pts, 0, HOUR, Metric.Missing("no rest"), null, b) is Metric.Estimated)
     }
 
-    @Test fun scaleAnchors() {
-        assertEquals(6.0, Strain.scale(30.0), 0.2)
-        assertEquals(13.5, Strain.scale(120.0), 0.3)
-        assertTrue(Strain.scale(500.0) in 18.0..20.0)
-    }
-
-    @Test fun easyHourRunReadsLikeWhoop() {
-        val pts = (0 until 3600).map { HrPoint(it * 1000L, 145) }   // HRR 65 %
+    @Test fun easyHourRun() {
+        val pts = (0 until 3600).map { HrPoint(it * 1000L, 145) }   // HRR 65 %, zone 2
         val s = Strain.of(pts, 0, HOUR, Metric.Derived(60.0, "t", 1.0), max) as Metric.Estimated
-        assertTrue("score ${s.value.score}", s.value.score in 11.0..13.5)
+        assertEquals(ScoreModel.activityStrain(60 * zw[2]), s.value.score, 0.05)
+        assertTrue("score ${s.value.score}", s.value.score in 13.0..16.0)
     }
 
     @Test fun gapsAddNothing() {
-        val pts = listOf(HrPoint(0, 160), HrPoint(HOUR, 160))
+        val pts = listOf(HrPoint(0, 160), HrPoint(HOUR, 160))   // HRR 76.9 %, zone 3
         val s = Strain.of(pts, 0, 2 * HOUR, Metric.Derived(60.0, "t", 1.0), max) as Metric.Estimated
-        assertEquals("5 s + 1 s", 6 / 60.0 * w(160), s.value.trimp, 1e-9)
-    }
-
-    @Test fun muscularLoadOnlyInsideWindows() {
-        // An hour at 100 bpm (HRR 31 %) with the wrist swinging 0.5 g between samples every other second.
-        val pts = (0 until 3600).map { s -> val x = if (s % 2 == 0) 0f else 0.5f; HrPoint(s * 1000L, 100, x, 0f, 1f) }
-        val rest = Metric.Derived(60.0, "t", 1.0)
-        val plain = Strain.of(pts, 0, HOUR, rest, max) as Metric.Estimated
-        val lifting = Strain.of(pts, 0, HOUR, rest, max, muscularWindows = listOf(0L to HOUR)) as Metric.Estimated
-        assertEquals(0.0, plain.value.muscularLoad, 1e-9)
-        assertEquals(Strain.muscular(0.5) * 60, lifting.value.muscularLoad, 1.0)   // every step moves 0.5 g
-        assertEquals(plain.value.cardioTrimp, lifting.value.cardioTrimp, 1e-9)
-        assertTrue(lifting.value.score > plain.value.score + 3)
-        // No accelerometer (live-only data): nothing muscular.
-        val live = pts.map { HrPoint(it.tsMs, it.hr) }
-        assertEquals(0.0, (Strain.of(live, 0, HOUR, rest, max, muscularWindows = listOf(0L to HOUR)) as Metric.Estimated).value.muscularLoad, 1e-9)
-    }
-
-    @Test fun fidgetingIsNotMuscular() = assertEquals(0.0, Strain.muscular(0.05), 1e-9)
-
-    @Test fun scaleIsBounded() {
-        assertEquals(0.0, Strain.scale(0.0), 1e-9)
-        assertTrue(Strain.scale(1e6) <= 21.0)
+        assertEquals("5 s + 1 s", 6 / 60.0 * zw[3], s.value.load, 1e-9)
     }
 
     @Test fun missingInputs() {
@@ -365,38 +333,35 @@ class StrainTest {
 }
 
 class RecoveryTest {
-    private val history = (1L..10L).map { NightValues(it, ln(60.0) + if (it % 2 == 0L) 0.1 else -0.1, 55.0 + (it % 3), 0.9) }
+    private val history = (1L..10L).map { NightValues(it, null, 55.0 + (it % 3), 0.9, 15.0, 60.0 + if (it % 2 == 0L) 6 else -6) }
 
     @Test fun calibratingUntilFourNights() {
-        val r = Recovery.of(NightValues(4, ln(60.0), 55.0, 0.9), history.take(3), 1.0)
+        val r = Recovery.of(NightValues(4, null, 55.0, 0.9, rmssdMs = 60.0), history.take(3), 1.0)
         assertTrue((r as Metric.Missing).reason.startsWith("calibrating: 3 of 4"))
     }
 
-    @Test fun typicalNightIsAroundFifty() {
-        val r = Recovery.of(NightValues(11, ln(60.0), 56.0, 0.85), history, 1.0) as Metric.Estimated
-        assertEquals(50.0, r.value.score, 8.0)
+    @Test fun averageInputsGiveTheModelsMiddle() {
+        val base = ScoreModel.baseline(history.map { it.dayIndex to it.rmssdMs!! }, 11)!!
+        val rhrBase = ScoreModel.baseline(history.map { it.dayIndex to it.restingHr!! }, 11)!!
+        val p = ScoreModel.DEFAULT
+        val r = Recovery.of(NightValues(11, null, rhrBase + p.recMean[1], p.recMean[4] / 100, 15.0 + p.recMean[2], base + p.recMean[0]), history, 1.0)
+            as Metric.Estimated
+        assertEquals(100 / (1 + exp(-p.recIntercept)), r.value.score, 0.01)
     }
 
     @Test fun higherHrvLowerRhrIsBetter() {
-        val good = Recovery.of(NightValues(11, ln(80.0), 50.0, 0.95), history, 1.0).valueOrNull!!.score
-        val bad = Recovery.of(NightValues(11, ln(40.0), 63.0, 0.6), history, 1.0).valueOrNull!!.score
-        assertTrue("good $good > 80", good > 80)
-        assertTrue("bad $bad < 20", bad < 20)
+        val good = Recovery.of(NightValues(11, null, 50.0, 0.95, rmssdMs = 85.0), history, 1.0).valueOrNull!!.score
+        val bad = Recovery.of(NightValues(11, null, 63.0, 0.6, rmssdMs = 35.0), history, 1.0).valueOrNull!!.score
+        assertTrue("good $good > 75", good > 75)
+        assertTrue("bad $bad < 25", bad < 25)
     }
 
     @Test fun usesOnlyThePreviousFourWeeks() {
-        val old = (1L..10L).map { NightValues(it, ln(30.0), 70.0, 0.9) }
-        assertTrue(Recovery.of(NightValues(100, ln(60.0), 55.0, 0.9), old, 1.0) is Metric.Missing)
-    }
-
-    @Test fun normalCdf() {
-        assertEquals(0.5, Recovery.normalCdf(0.0), 1e-7)
-        assertEquals(0.841345, Recovery.normalCdf(1.0), 1e-5)
-        assertEquals(0.022750, Recovery.normalCdf(-2.0), 1e-5)
+        assertTrue(Recovery.of(NightValues(100, null, 55.0, 0.9, rmssdMs = 60.0), history, 1.0) is Metric.Missing)
     }
 
     @Test fun missingTonight() {
-        assertNull(Recovery.of(NightValues(11, null, 55.0, 0.9), history, 1.0).valueOrNull)
+        assertNull(Recovery.of(NightValues(11, null, 55.0, 0.9), history, 1.0).valueOrNull)   // no HRV
         assertTrue(sqrt(4.0) == 2.0)
     }
 }

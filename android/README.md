@@ -132,6 +132,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **New repo address (0.7.21):** updates and the Strava upload helper now come from the renamed ArturSiudaMartin/BLOOP repo (the helper's old GitHub Pages link stopped working after the rename).
 - **About (0.7.22):** Device settings ends with an About card: the app version and a bold note that BLOOP is independent, not affiliated with or endorsed by WHOOP, Inc.
 - **Past days (0.7.23):** tap TODAY at the top of Home to open a calendar of the last 30 days (dots in each day's recovery colour) and see Home for that day; Back to today or the Back button returns.
+- **Fitted scores (0.7.24):** recovery, strain, sleep debt, sleep need, consistency and sleep performance use formulas fitted to WHOOP's own scores (core/analytics ScoreModel.kt, one parameter set). Day strain = workout loads + calories outside workouts; Profile adds weight and sex for the calorie estimate and drops the sleep-need setting. Stored days are recomputed once. Skin temperature and the wrist-motion muscular load are not used.
 
 ### What Phase 8 contains (v0.3.0)
 

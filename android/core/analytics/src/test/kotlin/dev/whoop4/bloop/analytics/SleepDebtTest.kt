@@ -6,41 +6,26 @@ import org.junit.Test
 import java.time.LocalDate
 
 class SleepDebtTest {
-    private val h = 3_600_000L
+    private val min = 60_000L
     private val day = LocalDate.of(2026, 12, 5)
-    private val need = 8 * h
+    private val p = ScoreModel.DEFAULT
 
-    @Test fun shortNightsAddUp() {
-        val a = mapOf(day.minusDays(1) to 7 * h, day to 6 * h)
-        val r = SleepDebt.compute(a, day, need)
-        assertEquals(3 * h, r.debtMs)
-        assertEquals(11 * h, r.nextNeedMs)
-        assertEquals(2 * h, r.entries.last().changeMs)
-        assertEquals(h, r.entries[r.entries.size - 2].changeMs)
+    @Test fun debtFollowsLastNight() {
+        val r = SleepDebt.compute(mapOf(day to 420 * min), mapOf(day to 480 * min), mapOf(day to 10.0), day)
+        val debt = p.debtIntercept + p.debtSlope * 60
+        assertEquals(debt, r.debtMs / 60_000.0, 0.01)
+        assertEquals(p.needBase + p.needDebt * debt + p.needPrevStrain * 10, r.nextNeedMs / 60_000.0, 0.01)
     }
 
-    @Test fun longNightPaysBackButNotBelowZero() {
-        val a = mapOf(day.minusDays(2) to 6 * h, day.minusDays(1) to 9 * h, day to 10 * h)
-        val r = SleepDebt.compute(a, day, need)
-        val e = r.entries.takeLast(3)
-        assertEquals(2 * h, e[0].changeMs)
-        assertEquals(-h, e[1].changeMs)
-        assertEquals(-h, e[2].changeMs)   // only 1 h left to pay back, not 2
-        assertEquals(0L, r.debtMs)
+    @Test fun debtIsCapped() {
+        assertEquals(p.debtCapMin, SleepDebt.compute(mapOf(day to 60 * min), mapOf(day to 480 * min), emptyMap(), day).debtMs / 60_000.0, 0.01)
+        assertEquals(0L, SleepDebt.compute(mapOf(day to 600 * min), mapOf(day to 480 * min), emptyMap(), day).debtMs)
     }
 
-    @Test fun missingNightsChangeNothing() {
-        val a = mapOf(day.minusDays(2) to 6 * h, day to 8 * h)
-        val r = SleepDebt.compute(a, day, need)
-        assertNull(r.entries[r.entries.size - 2].asleepMs)
-        assertEquals(0L, r.entries[r.entries.size - 2].changeMs)
-        assertEquals(2 * h, r.debtMs)
-    }
-
-    @Test fun onlyTheWindowCounts() {
-        val a = mapOf(day.minusDays(SleepDebt.WINDOW_NIGHTS.toLong()) to 0L + h, day to 8 * h)
-        val r = SleepDebt.compute(a, day, need)
+    @Test fun missingNightCountsAsEven() {
+        val r = SleepDebt.compute(emptyMap(), mapOf(day to 480 * min), emptyMap(), day)
+        assertNull(r.entries.last().asleepMs)
+        assertEquals(p.debtIntercept, r.debtMs / 60_000.0, 0.01)
         assertEquals(SleepDebt.WINDOW_NIGHTS, r.entries.size)
-        assertEquals(0L, r.debtMs)
     }
 }
