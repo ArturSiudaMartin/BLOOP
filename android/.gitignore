@@ -5,3 +5,6 @@ build/
 local.properties
 *.apk
 .kotlin/
+
+# Firebase config: stays on the build PC
+google-services.json

@@ -78,6 +78,15 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
     val sleepReasons: kotlinx.coroutines.flow.StateFlow<Map<LocalDate, String>> = _sleepReasons
     private val zone: ZoneId get() = ZoneId.systemDefault()
 
+    /**
+     * Seconds of heart-rate data behind a day that was restored from the user's account, or null. This phone has no raw
+     * readings for such a day, so recomputing it from fewer readings must not replace it. Set by BloopApplication.
+     */
+    var restoredDataSeconds: (LocalDate) -> Double? = { null }
+
+    /** Runs [block] while no recompute is running (used when days are restored from the account). */
+    suspend fun <T> exclusive(block: suspend () -> T): T = lock.withLock { block() }
+
     /** Recomputes from the day containing [fromUtcMs] through today (at most [MAX_DAYS] days). */
     suspend fun recompute(device: String, fromUtcMs: Long) = lock.withLock {
         val today = LocalDate.now(zone)
@@ -231,6 +240,12 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         })
 
         val coverage = dayHr.size / ((minOf(dayEnd, now) - dayStart).coerceAtLeast(1) / 1000.0)
+        restoredDataSeconds(day)?.let { restored ->
+            if (dayHr.size < restored * 0.98) {
+                log.i("analytics $day: kept the copy from the account (${dayHr.size} s of data here, ${restored.toLong()} s there)")
+                return
+            }
+        }
         db.withTransaction {
             db.sleep().deleteOverlappingAnyMethod(device, nightFrom, nightTo)   // also results of older methods
             if (sleep is Metric.Estimated) {

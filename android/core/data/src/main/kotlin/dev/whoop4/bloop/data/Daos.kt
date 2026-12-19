@@ -152,6 +152,9 @@ interface ActivityDao {
     @Query("SELECT * FROM activity_session WHERE endUtcMs IS NULL ORDER BY startUtcMs DESC LIMIT 1")
     fun observeRunning(): Flow<ActivitySessionEntity?>
 
+    @Query("SELECT * FROM activity_session ORDER BY startUtcMs")
+    suspend fun all(): List<ActivitySessionEntity>
+
     @Query("DELETE FROM activity_session WHERE id = :id")
     suspend fun delete(id: Long)
 }
@@ -174,6 +177,9 @@ interface SleepDao {
 
     @Query("SELECT * FROM sleep_session WHERE deviceAddress = :device ORDER BY startUtcMs DESC LIMIT :limit")
     fun observeRecent(device: String, limit: Int): Flow<List<SleepSessionEntity>>
+
+    @Query("SELECT * FROM sleep_session WHERE deviceAddress = :device AND endUtcMs > :fromUtcMs AND startUtcMs < :toUtcMs ORDER BY startUtcMs")
+    suspend fun overlapping(device: String, fromUtcMs: Long, toUtcMs: Long): List<SleepSessionEntity>
 
     @Query("SELECT * FROM sleep_stage WHERE sleepSessionId = :sessionId ORDER BY startUtcMs")
     suspend fun stages(sessionId: Long): List<SleepStageEntity>
@@ -203,6 +209,12 @@ interface MetricDao {
     /** Removes every value of a day before it is recomputed, including rows a different method version left behind. */
     @Query("DELETE FROM metric_value WHERE deviceAddress = :device AND periodStartUtcMs = :periodStartUtcMs")
     suspend fun deleteDay(device: String, periodStartUtcMs: Long): Int
+
+    @Query("SELECT * FROM daily_summary WHERE deviceAddress = :device ORDER BY localDate")
+    suspend fun allDaily(device: String): List<DailySummaryEntity>
+
+    @Query("SELECT * FROM daily_summary WHERE deviceAddress = :device AND localDate = :date")
+    suspend fun daily(device: String, date: String): DailySummaryEntity?
 
     @Query("SELECT * FROM daily_summary WHERE deviceAddress = :device ORDER BY localDate DESC LIMIT :limit")
     fun observeDaily(device: String, limit: Int): Flow<List<DailySummaryEntity>>

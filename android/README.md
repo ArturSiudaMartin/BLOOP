@@ -137,6 +137,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **Profile reminder (0.7.26):** while date of birth, weight or sex is missing, a red dot shows on the settings button and on the Profile card (Settings.profileMissing).
 - **Profile fields (0.7.27):** red dots on the missing date of birth, weight or sex field; a gold ring round Save and recompute while there are unsaved changes, and the button greys out when there's nothing to save; the HR note moved below the button.
 - **Folding Band and Sync (0.7.28):** the Band and Sync cards in Device settings open and close like the others (battery and last sync shown while closed); the sex reminder dot sits above the Male/Female pair.
+- **Accounts (0.7.29):** optional login with Google or email (Device settings → Account) that carries your profile, scores, sleep and activities to another phone. Raw heart-rate and motion readings, the Strava login and the wake alarm stay on the phone. Builds need your own Firebase `app/google-services.json` (not in this repo); without it the app builds and runs with no Account card. Database rules are in `firebase/firestore.rules`.
 
 ### What Phase 8 contains (v0.3.0)
 

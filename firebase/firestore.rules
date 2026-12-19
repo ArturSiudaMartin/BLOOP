@@ -1,0 +1,18 @@
+rules_version = '2';
+// BLOOP accounts: each person can reach only their own items, and only with a verified email.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/items/{item} {
+      function owner() { return request.auth != null && request.auth.uid == uid; }
+      function verified() { return request.auth.token.email_verified == true; }
+      allow read: if owner() && verified();
+      allow delete: if owner();
+      allow create, update: if owner() && verified()
+        && request.resource.data.keys().hasOnly(['json', 'deleted', 'updatedAt'])
+        && request.resource.data.deleted is bool
+        && (request.resource.data.json == null
+            || (request.resource.data.json is string && request.resource.data.json.size() < 300000))
+        && request.resource.data.updatedAt == request.time;
+    }
+  }
+}

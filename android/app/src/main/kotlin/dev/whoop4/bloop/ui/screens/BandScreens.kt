@@ -343,8 +343,12 @@ fun DeviceScreen() {
         }
 
         // ---- profile (inputs for the metrics)
-        ProfileCard(app)
-        WhoopTuneCard(app)
+        val account by app.account.state.collectAsStateWithLifecycle()
+        AccountCard(app)
+        androidx.compose.runtime.key(account.profileVersion) {   // reload the forms when the account changed the profile
+            ProfileCard(app)
+            WhoopTuneCard(app)
+        }
         StravaCard(app)
 
         // ---- debug log
@@ -574,7 +578,7 @@ private fun ProfileCard(app: BloopApplication) = Collapsible("Profile", summary 
                 app.recomputeAll()
             }
         }
-        Text("Only used on this phone. Leave max and resting HR empty to have BLOOP work them out: max HR from your date of birth " +
+        Text("Kept on this phone, and in your BLOOP account if you log in. Leave max and resting HR empty to have BLOOP work them out: max HR from your date of birth " +
             "(or, without an age, from the highest heart rate seen, which makes strain read high) and resting HR from your nights. " +
             "Weight, sex and age give the calories burned, which count towards day strain.",
             color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
@@ -699,7 +703,7 @@ private fun WhoopTuneCard(app: BloopApplication) {
     Collapsible("Tune to your WHOOP data", summary = if (tuned) "Tuned" else "Standard") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Have a WHOOP data export? BLOOP can fit its formulas to your own WHOOP scores, so recovery, strain and sleep read more like yours. " +
-                "Request the export in the WHOOP app (you get a zip by email), then pick the zip or its CSV files here. Everything stays on this phone.",
+                "Request the export in the WHOOP app (you get a zip by email), then pick the zip or its CSV files here. The export itself stays on this phone.",
                 color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             report?.let { r ->
                 Text("Tuned ${java.time.Instant.ofEpochMilli(r.atMs).atZone(java.time.ZoneId.systemDefault()).toLocalDate()} from ${r.cycles} days. " +

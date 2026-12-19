@@ -26,6 +26,7 @@ class BloopApplication : Application() {
     lateinit var strava: Strava; private set
     lateinit var updater: Updater; private set
     lateinit var autoWorkouts: AutoWorkouts; private set
+    lateinit var account: dev.whoop4.bloop.cloud.Account; private set
 
     override fun onCreate() {
         super.onCreate()
@@ -46,6 +47,8 @@ class BloopApplication : Application() {
         strava = Strava(settings, log)
         updater = Updater(this, settings, log)
         autoWorkouts = AutoWorkouts(db, settings, analytics, log)
+        account = dev.whoop4.bloop.cloud.Account(this)
+        account.start()   // before any recompute, so days restored from the account are protected
 
         scope.launch { db.syncRuns().markInterrupted(System.currentTimeMillis()).takeIf { it > 0 }?.let { log.w("$it interrupted sync run(s) marked PARTIAL") } }
         // Live measurements are stored as they arrive.
@@ -105,6 +108,7 @@ class BloopApplication : Application() {
             analytics.recompute(a, from)
             settings.analyticsBackfilled = true
             detectWorkouts(a, now - 2 * DAY_MS)
+            account.syncSoon()
         }
         scope.launch {
             var wasSyncing = false
@@ -119,6 +123,7 @@ class BloopApplication : Application() {
                         val from = db.samples().earliestInRun(run) ?: return@launch
                         analytics.recompute(a, from)   // only this run's days: the full recompute stays pending if it hasn't run
                         detectWorkouts(a, from)
+                        account.syncSoon(0)   // a background band sync may not keep the app alive for long
                     }
                 }
                 wasSyncing = s.syncing
@@ -133,6 +138,7 @@ class BloopApplication : Application() {
             val midnight = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             analytics.recompute(a, midnight)
             detectWorkouts(a, midnight)
+            account.syncSoon()
         }
     }
 
@@ -144,14 +150,17 @@ class BloopApplication : Application() {
         scope.launch {
             val a = band.status.value.address ?: return@launch
             analytics.recompute(a, fromUtcMs)
+            account.syncSoon()
         }
     }
 
     /** Recompute everything (e.g. after the profile changed). */
     fun recomputeAll() {
+        account.syncSoon()   // the profile itself, also when there is nothing to recompute
         scope.launch {
             val a = band.status.value.address ?: return@launch
             analytics.recompute(a, db.samples().earliest(a, dev.whoop4.bloop.data.SampleSource.HISTORICAL) ?: return@launch)
+            account.syncSoon()
         }
     }
 
@@ -163,6 +172,7 @@ class BloopApplication : Application() {
             val now = System.currentTimeMillis()
             val d = db.devices().get(address)
             db.devices().upsert(d?.copy(name = name ?: d.name, lastSeenUtcMs = now) ?: DeviceEntity(address, name, now, firstSeenUtcMs = now))
+            account.syncSoon()
         }
     }
 
