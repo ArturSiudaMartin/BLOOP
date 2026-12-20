@@ -73,10 +73,12 @@ internal fun HomePopups(onOpenSession: (Long) -> Unit) {
     val start = Instant.ofEpochMilli(a.startUtcMs).atZone(zone)
     val end = a.endUtcMs ?: a.startUtcMs
     val more = unseen.size - 1
+    val nap = a.type == dev.whoop4.bloop.app.Activities.NAP
     Popup(
-        title = "Activity detected",
-        text = "BLOOP recognised an activity: ${dayLabel(start.toLocalDate())}, ${clock(a.startUtcMs)}–${clock(end)} (${elapsed(end - a.startUtcMs)}). " +
-            "It's ready to view. Open it to choose what kind of activity it was." +
+        title = if (nap) "Nap detected" else "Activity detected",
+        text = "BLOOP recognised ${if (nap) "a nap" else "an activity"}: ${dayLabel(start.toLocalDate())}, ${clock(a.startUtcMs)}–${clock(end)} (${elapsed(end - a.startUtcMs)}). " +
+            (if (nap) "It's on your activity page and counts in your sleep data. If it wasn't a nap, open it to change or delete it."
+                else "It's ready to view. Open it to choose what kind of activity it was.") +
             (if (more > 0) "\n\n$more more detected." else ""),
         confirm = "View", onConfirm = { app.autoWorkouts.markSeen(listOf(a.id)); onOpenSession(a.id) },
         dismiss = if (more > 0) "Later (all)" else "Later", onDismiss = { app.autoWorkouts.markSeen(unseen) },

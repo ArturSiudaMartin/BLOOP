@@ -245,7 +245,8 @@ internal fun SessionsSection(granted: Boolean, onOpen: (Long) -> Unit) {
             val id = app.db.activities().insert(ActivitySessionEntity(
                 deviceAddress = s.address, type = type.key, origin = "MANUAL", startUtcMs = t, createdAtUtcMs = t,
             ))
-            if (granted && !app.band.status.value.liveRequested && !app.band.status.value.syncing) {
+            // No Live for a nap: only the band's own recording has the motion that sleep is scored from.
+            if (type.key != Activities.NAP && granted && !app.band.status.value.liveRequested && !app.band.status.value.syncing) {
                 BandService.ensureRunning(ctx)
                 app.band.startLive()
                 app.settings.sessionStartedLive = true
@@ -328,6 +329,10 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
             maxHr?.let { HrMax(it, "stored", 1.0) }, custom, app.settings.scoreParams).valueOrNull
     }
     val activityStrain = strainResult?.score
+    val isNap = a.type == Activities.NAP
+    val nap by produceState<dev.whoop4.bloop.analytics.NapScorer.Result?>(null, a, device, latestSample) {
+        value = if (isNap && !running && device != null) app.analytics.nap(device, a) else null
+    }
 
     Page {
         Row(Modifier.fillMaxWidth().clickable { changingType = true }, verticalAlignment = Alignment.CenterVertically) {
@@ -349,16 +354,29 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
                 PrimaryButton("Choose activity type") { changingType = true }
             }
         }
+        if (isNap) CardBox(Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Asleep", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(nap?.let { fmtMinutes(it.asleepMs / 60_000.0) } ?: "—", style = MaterialTheme.typography.headlineMedium, color = BloopColors.Sleep)
+                }
+                Text((if (a.origin == "AUTO") "Detected automatically. If it wasn't a nap, tap Change at the top or delete it. " else "") +
+                    (if (nap?.scored == false) "There's no movement data from the band for this time yet, so all of it counts as asleep. " else "") +
+                    (if (nap?.asleepMs == 0L) "The band recorded you moving all through this time, so none of it counts as sleep. Check the times if that's wrong."
+                        else "It counts in your sleep data and lowers the sleep you need that night. It isn't scored as a workout."),
+                    color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         // Strain ("14.9") needs a character more than the BPM tiles, so it gets a wider share of the row.
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             StatTile("Avg", stats?.let { "%.0f".format(it.avg) }, Modifier.weight(1f))
             StatTile("Max", stats?.max?.toString(), Modifier.weight(1f))
             StatTile("Min", stats?.min?.toString(), Modifier.weight(1f))
-            StatTile("Strain", activityStrain?.let { "%.1f".format(it) }, Modifier.weight(1.3f), unit = "")
+            if (!isNap) StatTile("Strain", activityStrain?.let { "%.1f".format(it) }, Modifier.weight(1.3f), unit = "")
         }
         // Distance, and your own pace / speed or watts (set under Effort: your figure, so warm-up and cool-down don't
         // drag it down). Without a set pace, the pace comes from distance ÷ the whole session.
-        run {
+        if (!isNap) run {
             val unit = type.paceUnit
             val sessionEnd = a.endUtcMs ?: System.currentTimeMillis()
             val derived = a.distanceMeters?.takeIf { it > 0 }?.let { it / ((sessionEnd - a.startUtcMs) / 1000.0).coerceAtLeast(1.0) }
@@ -392,7 +410,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
                 }
             }
         }
-        stats?.zoneMinutes?.let { mins ->
+        if (!isNap) stats?.zoneMinutes?.let { mins ->
             CardBox(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Time in heart-rate zones", style = MaterialTheme.typography.titleMedium)
@@ -411,7 +429,7 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
         }
 
         // ---- export
-        CardBox(Modifier.fillMaxWidth()) {
+        if (!isNap) CardBox(Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Export", style = MaterialTheme.typography.titleMedium)
                 when {
@@ -452,8 +470,8 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ToolButton("Times", BloopIcons.Clock, Modifier.weight(1f)) { editingTimes = true }
             ToolButton("Name", BloopIcons.Edit, Modifier.weight(1f)) { renaming = true }
-            ToolButton("Distance", BloopIcons.Ruler, Modifier.weight(1f)) { editingDistance = true }
-            ToolButton("Effort", BloopIcons.Bolt, Modifier.weight(1f)) { editingEffort = true }
+            if (!isNap) ToolButton("Distance", BloopIcons.Ruler, Modifier.weight(1f)) { editingDistance = true }
+            if (!isNap) ToolButton("Effort", BloopIcons.Bolt, Modifier.weight(1f)) { editingEffort = true }
             ToolButton("Delete", BloopIcons.Trash, Modifier.weight(1f), BloopColors.Strain) { deleting = true }
         }
         Text("Only the activity's times are saved; its heart rate comes from your synced band data, so it fills in after a sync.",
@@ -719,7 +737,12 @@ internal fun IconDisc(type: ActivityType, color: Color, size: androidx.compose.u
 @Composable
 private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClick: () -> Unit) {
     val endMs = a.endUtcMs ?: return
-    val strain by produceState<Double?>(null, a) { value = runCatching { activityStrain(app, a) }.getOrNull() }
+    val isNap = a.type == Activities.NAP
+    val strain by produceState<Double?>(null, a) { value = if (isNap) null else runCatching { activityStrain(app, a) }.getOrNull() }
+    val bandAddress = app.band.status.collectAsState().value.address
+    val asleepMs by produceState<Long?>(null, a, bandAddress) {
+        value = if (isNap) (a.deviceAddress ?: bandAddress)?.let { app.analytics.nap(it, a).asleepMs } else null
+    }
     val reveal = with(androidx.compose.ui.platform.LocalDensity.current) { 72.dp.toPx() }
     val offset = remember(a.id) { androidx.compose.animation.core.Animatable(0f) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -767,7 +790,7 @@ private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClic
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconDisc(Activities.of(a.type), BloopColors.Exertion, 40.dp)
+            IconDisc(Activities.of(a.type), if (isNap) BloopColors.Sleep else BloopColors.Exertion, 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(a.title(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
@@ -775,9 +798,10 @@ private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClic
                     color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(strain?.let { "%.1f".format(it) } ?: "—", style = MaterialTheme.typography.headlineMedium,
+                if (isNap) Text(asleepMs?.let { fmtMinutes(it / 60_000.0) } ?: "—", style = MaterialTheme.typography.headlineMedium, color = BloopColors.Sleep)
+                else Text(strain?.let { "%.1f".format(it) } ?: "—", style = MaterialTheme.typography.headlineMedium,
                     color = if (strain != null) BloopColors.Exertion else BloopColors.Muted)
-                Text("STRAIN", style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
+                Text(if (isNap) "ASLEEP" else "STRAIN", style = MaterialTheme.typography.labelSmall, color = BloopColors.Muted)
             }
         }
     }

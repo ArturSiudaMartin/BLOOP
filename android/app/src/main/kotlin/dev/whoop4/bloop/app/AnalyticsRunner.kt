@@ -6,6 +6,7 @@ import dev.whoop4.bloop.analytics.HeartRateMax
 import dev.whoop4.bloop.analytics.HrMax
 import dev.whoop4.bloop.analytics.HrPoint
 import dev.whoop4.bloop.analytics.Metric
+import dev.whoop4.bloop.analytics.NapScorer
 import dev.whoop4.bloop.analytics.NightAnalyzer
 import dev.whoop4.bloop.analytics.NightValues
 import dev.whoop4.bloop.analytics.Recovery
@@ -18,6 +19,7 @@ import dev.whoop4.bloop.analytics.SleepState
 import dev.whoop4.bloop.analytics.Strain
 import dev.whoop4.bloop.analytics.valueOrNull
 import dev.whoop4.bloop.ble.DebugLog
+import dev.whoop4.bloop.data.ActivitySessionEntity
 import dev.whoop4.bloop.data.BloopDatabase
 import dev.whoop4.bloop.data.DailySummaryEntity
 import dev.whoop4.bloop.data.MetricKind
@@ -134,11 +136,12 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         val byDay = history.groupBy { Instant.ofEpochMilli(it.periodStartUtcMs).atZone(zone).toLocalDate().toEpochDay() }
         fun past(d: LocalDate, k: String) = byDay[d.toEpochDay()]?.firstOrNull { it.key == k }?.value
 
-        // ---- night (fitted WHOOP model): debt from last night's shortfall, need from the debt and yesterday's strain.
+        // ---- night (fitted WHOOP model): debt from last night's shortfall, need from the debt, yesterday's strain and yesterday's naps.
         val yesterday = day.minusDays(1)
         val debtMin = ScoreModel.debtMin(past(yesterday, MetricKeys.SLEEP_NEED_MS)?.div(60_000), past(yesterday, MetricKeys.SLEEP_ASLEEP_MS)?.div(60_000), params)
         val strains = history.filter { it.key == MetricKeys.STRAIN }.map { it.value }
-        val needMs = (ScoreModel.needMin(debtMin, past(yesterday, MetricKeys.STRAIN) ?: strains.takeIf { it.isNotEmpty() }?.average(), p = params) * 60_000).toLong()
+        val napMin = napMs(device, yesterday) / 60_000.0
+        val needMs = (ScoreModel.needMin(debtMin, past(yesterday, MetricKeys.STRAIN) ?: strains.takeIf { it.isNotEmpty() }?.average(), napMin, params) * 60_000).toLong()
         val analysed = NightAnalyzer.analyze(hr, rr, nightFrom, nightTo, needMs)
         val consistency = analysed.sleep.valueOrNull?.let { tonight ->
             val nights = (1L..SleepConsistency.PREVIOUS_NIGHTS.toLong()).mapNotNull { b ->
@@ -160,7 +163,7 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
             } + ", HRV ${night.hrv.valueOrNull?.rmssdMs?.let { "%.0f ms".format(it) } ?: (night.hrv as? Metric.Missing)?.reason}" +
             ", RHR ${night.restingHr.valueOrNull?.bpm?.let { "%.0f".format(it) } ?: (night.restingHr as? Metric.Missing)?.reason}" +
             ", breathing ${night.respiratoryRate.valueOrNull?.let { "%.1f".format(it) } ?: (night.respiratoryRate as? Metric.Missing)?.reason}" +
-            ", need ${needMs / 60_000} min, consistency ${consistency?.let { "%.0f".format(it) } ?: "-"}")
+            ", need ${needMs / 60_000} min (${"%.0f".format(napMin)} min napped the day before), consistency ${consistency?.let { "%.0f".format(it) } ?: "-"}")
         if (sleep is Metric.Missing) _sleepReasons.value = _sleepReasons.value + (day to sleep.reason)
         if (sleep is Metric.Estimated) {
             val s = sleep.value
@@ -210,7 +213,7 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
         // Day strain (fitted WHOOP model): the workouts' loads plus the calories burned outside them.
         val until = minOf(dayEnd, now)
         val body = Calories.Body(settings.weightKg, settings.age, settings.sex)
-        val workouts = db.activities().overlapping(dayStart, dayEnd).filter { it.deviceAddress == null || it.deviceAddress == device }
+        val workouts = db.activities().overlapping(dayStart, dayEnd).filter { it.type != Activities.NAP && (it.deviceAddress == null || it.deviceAddress == device) }
             .map { maxOf(it.startUtcMs, dayStart) to minOf(it.endUtcMs ?: now, until) }.filter { it.second > it.first }
         val strain = Strain.of(dayHr, dayStart, until, restingForStrain, maxForStrain, settings.zoneBounds, params)
         val workoutLoad = workouts.sumOf { (a, b) -> Strain.of(dayHr, a, b, restingForStrain, maxForStrain, params = params).valueOrNull?.load ?: 0.0 }
@@ -295,6 +298,27 @@ class AnalyticsRunner(private val db: BloopDatabase, private val settings: Setti
             .map { HrPoint(it.tsUtcMs, it.hr, it.accelX, it.accelY, it.accelZ) }
         val fill = liveGapFill(device, stored, from, to)
         return if (fill.isEmpty()) stored else (stored + fill).sortedBy { it.tsMs }
+    }
+
+    /** Finished naps that ended on [day], earliest first. */
+    suspend fun naps(device: String, day: LocalDate): List<ActivitySessionEntity> {
+        val from = day.atStartOfDay(zone).toInstant().toEpochMilli(); val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return db.activities().overlapping(from, to).filter { a ->
+            a.type == Activities.NAP && (a.deviceAddress == null || a.deviceAddress == device) && a.endUtcMs?.let { it in from until to } == true
+        }.sortedBy { it.startUtcMs }
+    }
+
+    /** Time asleep in a finished nap, from wrist motion and heart rate where the band stored them. */
+    suspend fun nap(device: String, a: ActivitySessionEntity): NapScorer.Result {
+        val end = a.endUtcMs ?: return NapScorer.Result(0, false)
+        return NapScorer.of(heartRate(device, a.startUtcMs, end), a.startUtcMs, end)
+    }
+
+    /** Time napped on [day]. A nap logged over part of the main sleep doesn't count that part twice. */
+    suspend fun napMs(device: String, day: LocalDate): Long = naps(device, day).sumOf { a ->
+        val end = a.endUtcMs!!
+        val inNight = db.sleep().overlapping(device, a.startUtcMs, end).sumOf { (minOf(it.endUtcMs, end) - maxOf(it.startUtcMs, a.startUtcMs)).coerceAtLeast(0) }
+        minOf(nap(device, a).asleepMs, end - a.startUtcMs - inNight).coerceAtLeast(0)
     }
 
     private fun Metric<Double>.methodOrEmpty() = when (this) { is Metric.Derived -> method; is Metric.Estimated -> method; else -> "" }

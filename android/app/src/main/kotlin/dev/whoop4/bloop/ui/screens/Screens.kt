@@ -348,7 +348,7 @@ fun RecoveryScreen() {
 }
 
 @Composable
-fun SleepScreen() {
+fun SleepScreen(onOpenSession: (Long) -> Unit = {}) {
     val days = rememberDays()
     val pick = rememberPickedDay()
     val today = days.firstOrNull { it.first == pick.day }?.second.orEmpty()
@@ -371,13 +371,18 @@ fun SleepScreen() {
                 MetricRow("Respiratory rate", today[MetricKeys.RESP_RATE]) { "%.1f /min".format(it) }
             }
         }
+        NapsCard(pick.day, today[MetricKeys.SLEEP_ASLEEP_MS]?.value, days, onOpenSession)
         SleepDebtCard(days, pick)
         ConsistencyCard(days, pick)
         if (pick.isToday) LastNightData(today[MetricKeys.SLEEP_END]?.value?.toLong())
         InfoCard("How sleep debt works", "Fitted to WHOOP's own numbers: the debt going into a night is about 25 min plus 44 % of how far the night " +
             "before fell short of its need (sleeping past your need lowers it), between 0 and 2 h 7 min. A night without data counts as even.")
         InfoCard("How sleep need works", "About 7 h 18 min, plus 93 % of your sleep debt, plus 6 min per point of the previous day's strain. " +
-            "Fitted to WHOOP's sleep need.")
+            "Every minute napped that day takes about a minute off. Fitted to WHOOP's sleep need.")
+        InfoCard("How naps work", "Add a nap on the activity page like any workout (choose Nap as the activity). BLOOP also finds them itself: at least " +
+            "20 minutes of stillness starting between 7:00 and 22:00, with your heart rate near its resting level and lower than before. It waits until " +
+            "you've been up for an hour, so a nap appears at the first sync after that. Lying very still can look like a nap: delete it and it won't " +
+            "come back. Naps lower the sleep you need that night and don't change last night's sleep performance.")
         InfoCard("How sleep consistency works", "Fitted to WHOOP's: how far your bedtime and wake time drift from the previous " +
             "${SleepConsistency.PREVIOUS_NIGHTS} nights, the night before counting most. No drift ≈ 94 %, and every 6 minutes of drift costs about 1 %. " +
             "85 %+ is optimal, 70–84 % sufficient, under 70 % poor. Needs at least ${SleepConsistency.MIN_PREVIOUS} of the previous nights.")
@@ -525,6 +530,39 @@ private fun LastNightData(sleepEndMs: Long?) {
                 color = BloopColors.Caution, style = MaterialTheme.typography.bodyMedium,
             )
             reason?.let { Text("No sleep found: $it.", color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+/** Naps on [day], from the activity page. Hidden when there are none. */
+@Composable
+private fun NapsCard(day: LocalDate, nightMs: Double?, dataKey: Any, onOpen: (Long) -> Unit) {
+    val app = BloopApplication.from(LocalContext.current)
+    val address = app.band.status.collectAsState().value.address ?: return
+    val activities by remember { app.db.activities().observeAll() }.collectAsState(initial = emptyList())
+    val naps by produceState(emptyList<Pair<dev.whoop4.bloop.data.ActivitySessionEntity, dev.whoop4.bloop.analytics.NapScorer.Result>>(), address, day, activities, dataKey) {
+        value = app.analytics.naps(address, day).map { it to app.analytics.nap(address, it) }
+    }
+    val totalMs by produceState(0L, address, day, activities, dataKey) { value = app.analytics.napMs(address, day) }
+    if (naps.isEmpty()) return
+    CardBox(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (naps.size == 1) "Nap" else "Naps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(fmtDuration(totalMs.toDouble()), style = MaterialTheme.typography.headlineMedium, color = BloopColors.Sleep)
+            }
+            naps.forEach { (a, r) ->
+                Row(Modifier.fillMaxWidth().clickable { onOpen(a.id) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.name ?: "Nap", style = MaterialTheme.typography.bodyLarge)
+                        Text(clock(a.startUtcMs) + "–" + clock(a.endUtcMs ?: a.startUtcMs) + if (a.origin == "AUTO") " · detected" else "",
+                            color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text(fmtDuration(r.asleepMs.toDouble()) + " asleep", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (nightMs != null) Row2("Night and naps together", fmtDuration(nightMs + totalMs))
+            Text("Tap a nap to open it.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -1120,7 +1158,11 @@ private fun SleepDebtCard(days: List<Pair<LocalDate, Map<String, MetricValueEnti
     val need = remember(days) { col(MetricKeys.SLEEP_NEED_MS).mapValues { it.value.toLong() } }
     val strain = remember(days) { col(MetricKeys.STRAIN) }
     val params = BloopApplication.from(LocalContext.current).settings.scoreParams
-    val r = remember(asleep, need, strain, pick.day, params) { SleepDebt.compute(asleep, need, strain, pick.day, params) }
+    val app = BloopApplication.from(LocalContext.current)
+    val address = app.band.status.collectAsState().value.address
+    val activities by remember { app.db.activities().observeAll() }.collectAsState(initial = emptyList())
+    val napMs by produceState(0L, address, pick.day, activities, days) { value = address?.let { app.analytics.napMs(it, pick.day) } ?: 0L }
+    val r = remember(asleep, need, strain, pick.day, params, napMs) { SleepDebt.compute(asleep, need, strain, pick.day, params, napMs / 60_000.0) }
     val fmt = DateTimeFormatter.ofPattern("EEE d")
     CardBox(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1131,6 +1173,7 @@ private fun SleepDebtCard(days: List<Pair<LocalDate, Map<String, MetricValueEnti
             }
             Row2(if (pick.isToday) "Sleep needed tonight" else "Sleep needed the next night", fmtDuration(r.nextNeedMs.toDouble()),
                 valueColor = if (r.debtMs > 0) debtColor(r.debtMs) else BloopColors.OnSurface)
+            if (napMs > 0) Text("Already lowered for ${fmtDuration(napMs.toDouble())} of napping.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
             if (r.entries.any { it.asleepMs != null }) Dropdown("Last ${SleepDebt.WINDOW_NIGHTS} nights") { Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Tap a night to open it.", color = BloopColors.Muted, style = MaterialTheme.typography.labelSmall)
                 Row(Modifier.fillMaxWidth()) {

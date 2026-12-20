@@ -36,7 +36,11 @@ enum class PaceUnit(val meters: Double, val suffix: String) {
 }
 
 object Activities {
+    /** A nap: listed with the activities, but it counts as sleep (Sleep page, tonight's sleep need), never as a workout. */
+    const val NAP = "nap"
+
     val all: List<ActivityType> = listOf(
+        ActivityType(NAP, "Nap", "moon", "Workout"),
         ActivityType("running", "Running", "run", "Run"),
         ActivityType("trail_running", "Trail running", "run", "TrailRun"),
         ActivityType("treadmill", "Treadmill", "run", "VirtualRun"),

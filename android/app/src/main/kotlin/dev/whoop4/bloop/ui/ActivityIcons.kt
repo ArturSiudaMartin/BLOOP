@@ -67,6 +67,7 @@ object ActivityIcons {
         "kayak" to icon("kayak", "M2,14 C7,18 17,18 22,14 C17,11.5 7,11.5 2,14 Z", "M6,5 L18,21", "M4.5,6.5 L7.5,3.5", "M16.5,22 L19.5,19.5"),
         "note" to icon("note", "M9,18 V5 L19,3 V16", c(6.5f, 18f, 2.5f), c(16.5f, 16f, 2.5f)),
         "stretch" to icon("stretch", c(12f, 4.5f, 1.6f), "M12,8 V15", "M6,3 L12,9.5 L18,3", "M12,15 L7,21", "M12,15 L17,21"),
+        "moon" to icon("moon", "M19,14.5 A8,8 0 1,1 9.5,5 A6.5,6.5 0 0,0 19,14.5 Z"),
         "heart" to heart,
     )
 

@@ -281,7 +281,7 @@ private fun Tabs(onOpenSession: (Long) -> Unit, onOpenSettings: () -> Unit, onOp
                     when (Dest.entries[p]) {
                         Dest.Home -> HomeScreen(onOpenSession = onOpenSession, onOpenTab = ::go, day = homeDay, onBackToToday = { homeDay = null })
                         Dest.Recovery -> RecoveryScreen()
-                        Dest.Sleep -> SleepScreen()
+                        Dest.Sleep -> SleepScreen(onOpenSession = onOpenSession)
                         Dest.Strain -> StrainScreen()
                         Dest.Activity -> LiveScreen(onOpenSession = onOpenSession)
                     }

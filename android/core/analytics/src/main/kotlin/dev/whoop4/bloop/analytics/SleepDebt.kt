@@ -27,10 +27,11 @@ object SleepDebt {
 
     /**
      * For the nights ending on the [WINDOW_NIGHTS] days up to [day]. [asleep] and [need] map the wake-up date to that
-     * night's time asleep and need; [strain] maps a date to its day strain.
+     * night's time asleep and need; [strain] maps a date to its day strain. [napMin] is the time napped on [day],
+     * which lowers the need for the night after it.
      */
     fun compute(asleep: Map<LocalDate, Long>, need: Map<LocalDate, Long>, strain: Map<LocalDate, Double>, day: LocalDate,
-                params: ScoreModel.Params = ScoreModel.DEFAULT): Result {
+                params: ScoreModel.Params = ScoreModel.DEFAULT, napMin: Double = 0.0): Result {
         val entries = (WINDOW_NIGHTS - 1 downTo 0).map { back ->
             val d = day.minusDays(back.toLong())
             val a = asleep[d]?.takeIf { it > 0 }
@@ -38,6 +39,6 @@ object SleepDebt {
             Entry(d, a, n, (ScoreModel.debtMin(n?.let { it / 60_000.0 }, a?.let { it / 60_000.0 }, params) * 60_000).toLong())
         }
         val debt = entries.last().debtAfterMs
-        return Result(entries, debt, (ScoreModel.needMin(debt / 60_000.0, strain[day], p = params) * 60_000).toLong())
+        return Result(entries, debt, (ScoreModel.needMin(debt / 60_000.0, strain[day], napMin, params) * 60_000).toLong())
     }
 }

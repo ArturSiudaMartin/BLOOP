@@ -62,15 +62,26 @@ object SleepDetector {
     private const val MIN_ROLL_VALUES = 10
     const val MIN_SLEEP_PERIOD_MS = 2 * 60 * 60_000L
 
-    fun detect(hr: List<HrPoint>, fromMs: Long, toMs: Long): Metric<SleepResult> {
-        val n = ((toMs - fromMs) / EPOCH_MS).toInt()
-        if (n <= ROLL_EPOCHS) return Metric.Missing("window too short")
+    /** A time range in 5-s epochs: arm angle and its change (NaN = no data), and heart rate. */
+    internal class Epochs(val fromMs: Long, val n: Int, val angle: DoubleArray, val diff: DoubleArray, val hrSum: DoubleArray, val hrN: IntArray) {
+        /** 5-minute rolling median of the angle change (needs [MIN_ROLL_VALUES] values in the window). */
+        val rolled: DoubleArray by lazy {
+            DoubleArray(n) { i ->
+                val lo = maxOf(0, i - ROLL_EPOCHS / 2); val hi = minOf(n, i + ROLL_EPOCHS / 2)
+                val vals = (lo until hi).map { diff[it] }.filter { !it.isNaN() }
+                if (vals.size >= MIN_ROLL_VALUES) median(vals) else Double.NaN
+            }
+        }
+        fun ms(i: Int) = fromMs + i * EPOCH_MS
+    }
 
+    internal fun epochs(hr: List<HrPoint>, fromMs: Long, toMs: Long): Epochs {
+        val n = ((toMs - fromMs) / EPOCH_MS).toInt().coerceAtLeast(0)
         // Arm angle per epoch (median of the samples in it), NaN where there is no data.
         val buckets = arrayOfNulls<MutableList<Double>>(n)
         val hrSum = DoubleArray(n); val hrN = IntArray(n)
         for (p in hr) {
-            if (p.tsMs < fromMs || p.tsMs >= toMs) continue
+            if (p.tsMs < fromMs || p.tsMs >= fromMs + n * EPOCH_MS) continue
             if (p.hr in 25..220) { val k = ((p.tsMs - fromMs) / EPOCH_MS).toInt(); hrSum[k] += p.hr; hrN[k]++ }
             val ax = p.ax ?: continue; val ay = p.ay ?: continue; val az = p.az ?: continue
             val h = sqrt((ax * ax + ay * ay).toDouble())
@@ -80,18 +91,18 @@ object SleepDetector {
             (buckets[i] ?: mutableListOf<Double>().also { buckets[i] = it }) += angle
         }
         val angle = DoubleArray(n) { i -> buckets[i]?.let { median(it) } ?: Double.NaN }
-        val present = angle.count { !it.isNaN() }
+        val diff = DoubleArray(n) { i -> if (i == 0) Double.NaN else abs(angle[i] - angle[i - 1]) }
+        return Epochs(fromMs, n, angle, diff, hrSum, hrN)
+    }
+
+    fun detect(hr: List<HrPoint>, fromMs: Long, toMs: Long): Metric<SleepResult> {
+        val n = ((toMs - fromMs) / EPOCH_MS).toInt()
+        if (n <= ROLL_EPOCHS) return Metric.Missing("window too short")
+        val e = epochs(hr, fromMs, toMs)
+        val present = e.angle.count { !it.isNaN() }
         if (present < n / 10) return Metric.Missing("not enough motion data in the night window (${present * 100 / n}% covered)")
 
-        val diff = DoubleArray(n) { i -> if (i == 0) Double.NaN else abs(angle[i] - angle[i - 1]) }
-
-        // 5-minute rolling median of the angle change (needs [MIN_ROLL_VALUES] values in the window).
-        val rolled = DoubleArray(n) { Double.NaN }
-        for (i in 0 until n) {
-            val lo = maxOf(0, i - ROLL_EPOCHS / 2); val hi = minOf(n, i + ROLL_EPOCHS / 2)
-            val vals = (lo until hi).map { diff[it] }.filter { !it.isNaN() }
-            if (vals.size >= MIN_ROLL_VALUES) rolled[i] = median(vals)
-        }
+        val rolled = e.rolled
         val valid = rolled.filter { !it.isNaN() }
         if (valid.isEmpty()) return Metric.Missing("not enough continuous motion data")
         val threshold = (percentile(valid, 10.0) * 15).coerceIn(0.13, 0.50)
@@ -110,7 +121,17 @@ object SleepDetector {
         val (spStart, spEnd) = joined.maxBy { it.second - it.first }
         if ((spEnd - spStart) * EPOCH_MS < MIN_SLEEP_PERIOD_MS) return Metric.Missing("longest rest period is under 2 hours")
 
-        // Sleep vs wake inside the sleep period, in 30-s epochs: movement together with a heart-rate rise.
+        val result = score(e, spStart, spEnd) ?: return Metric.Missing("no sleep detected in the rest period")
+        // Wrist actigraphy agrees well with PSG on sleep/wake for the sleep period; confidence tracks data coverage.
+        return Metric.Estimated(result, METHOD, (0.8 * result.coverage).coerceIn(0.0, 1.0))
+    }
+
+    /**
+     * Sleep vs wake inside the epochs [spStart, spEnd), in 30-s epochs: movement together with a heart-rate rise.
+     * The result runs from sleep onset to final waking; null when nothing in it is sleep.
+     */
+    internal fun score(e: Epochs, spStart: Int, spEnd: Int): SleepResult? {
+        val n = e.n; val fromMs = e.fromMs; val angle = e.angle; val diff = e.diff; val hrSum = e.hrSum; val hrN = e.hrN
         val m = ((spEnd - spStart) + PER_WAKE_EPOCH - 1) / PER_WAKE_EPOCH
         val moved = BooleanArray(m); val hasData = BooleanArray(m); val epochHr = DoubleArray(m) { Double.NaN }
         for (k in 0 until m) {
@@ -155,19 +176,17 @@ object SleepDetector {
         // Trim leading/trailing wake so the period runs from sleep onset to final waking.
         while (segments.isNotEmpty() && segments.first().state == SleepState.WAKE) segments.removeAt(0)
         while (segments.isNotEmpty() && segments.last().state == SleepState.WAKE) segments.removeAt(segments.size - 1)
-        if (segments.isEmpty()) return Metric.Missing("no sleep detected in the rest period")
+        if (segments.isEmpty()) return null
 
         val start = segments.first().startMs; val end = segments.last().endMs
         val asleepMs = segments.filter { it.state == SleepState.ASLEEP }.sumOf { it.endMs - it.startMs }
         val e0 = ((start - fromMs) / EPOCH_MS).toInt(); val e1 = ((end - fromMs) / EPOCH_MS).toInt()
         val coverage = (e0 until e1).count { !angle[it].isNaN() }.toDouble() / maxOf(1, e1 - e0)
-        val result = SleepResult(start, end, asleepMs, (end - start) - asleepMs, segments, coverage)
-        // Wrist actigraphy agrees well with PSG on sleep/wake for the sleep period; confidence tracks data coverage.
-        return Metric.Estimated(result, METHOD, (0.8 * coverage).coerceIn(0.0, 1.0))
+        return SleepResult(start, end, asleepMs, (end - start) - asleepMs, segments, coverage)
     }
 
     /** Sets runs of [missing] epochs (≤ [MAX_BRIDGE_EPOCHS]) to true when [flags] is true on both sides. */
-    private fun bridgeGaps(flags: BooleanArray, missing: BooleanArray, maxGap: Int = MAX_BRIDGE_EPOCHS): BooleanArray {
+    internal fun bridgeGaps(flags: BooleanArray, missing: BooleanArray, maxGap: Int = MAX_BRIDGE_EPOCHS): BooleanArray {
         val out = flags.copyOf()
         var i = 0
         while (i < flags.size) {
@@ -181,7 +200,7 @@ object SleepDetector {
     }
 
     /** Maximal runs [a, b) of consecutive indices where [pred] holds. */
-    private fun runs(n: Int, pred: (Int) -> Boolean): List<Pair<Int, Int>> {
+    internal fun runs(n: Int, pred: (Int) -> Boolean): List<Pair<Int, Int>> {
         val out = mutableListOf<Pair<Int, Int>>()
         var i = 0
         while (i < n) {

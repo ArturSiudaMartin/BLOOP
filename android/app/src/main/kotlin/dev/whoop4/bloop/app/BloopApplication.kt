@@ -143,7 +143,7 @@ class BloopApplication : Application() {
     }
 
     private suspend fun detectWorkouts(device: String, from: Long) =
-        runCatching { autoWorkouts.detect(device, from) }.onFailure { log.w("auto-detect failed: ${it.javaClass.simpleName}: ${it.message}") }
+        runCatching { autoWorkouts.detect(device, from)?.let { analytics.recompute(device, it) } }.onFailure { log.w("auto-detect failed: ${it.javaClass.simpleName}: ${it.message}") }
 
     /** Recompute from the day containing [fromUtcMs] (e.g. after an activity was added, retyped or deleted). */
     fun recomputeFrom(fromUtcMs: Long) {
