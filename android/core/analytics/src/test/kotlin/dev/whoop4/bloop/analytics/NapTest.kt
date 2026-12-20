@@ -33,10 +33,12 @@ class NapTest {
         assertTrue("end ${n.second / min}", abs(n.second - (2 * hour + 45 * min)) <= 5 * min)
     }
 
+    @Test fun findsAShortNap() = assertEquals(1, find(day(6, Triple(2 * hour, 2 * hour + 12 * min, 55)), 6).size)
+
     @Test fun sittingStillIsNotANap() = assertTrue(find(day(6, Triple(2 * hour, 3 * hour, 70)), 6).isEmpty())
 
     @Test fun tooShortOrTooLongIsNotANap() {
-        assertTrue(find(day(6, Triple(2 * hour, 2 * hour + 14 * min, 55)), 6).isEmpty())
+        assertTrue(find(day(6, Triple(2 * hour, 2 * hour + 7 * min, 55)), 6).isEmpty())
         assertTrue(find(day(9, Triple(2 * hour, 7 * hour, 55)), 9).isEmpty())
     }
 

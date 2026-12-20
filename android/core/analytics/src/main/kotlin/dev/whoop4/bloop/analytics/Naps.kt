@@ -9,7 +9,7 @@ package dev.whoop4.bloop.analytics
  * the beginning of a night isn't mistaken for one. These limits are BLOOP's own, not fitted to WHOOP data.
  */
 object NapDetector {
-    const val MIN_NAP_MS = 20 * 60_000L
+    const val MIN_NAP_MS = 10 * 60_000L
     const val MAX_NAP_MS = 4 * 60 * 60_000L
     const val SETTLE_MS = 60 * 60_000L
     const val MAX_HR_OVER_REST = 1.2
@@ -18,7 +18,7 @@ object NapDetector {
     const val NIGHT_PAD_MS = 60 * 60_000L
     private const val QUIET_DEG = 0.30          // middle of the night method's 0.13-0.50 degree range
     private const val JOIN_MS = 10 * 60_000L    // a brief stir doesn't split a nap
-    private const val MIN_BLOCK_MS = 10 * 60_000L
+    private const val MIN_BLOCK_MS = 8 * 60_000L
     private const val MIN_HR_COVERAGE = 0.8
     private const val MIN_MOTION_COVERAGE = 0.7
     private const val MAX_MISSING_EPOCHS = 60   // 5 min

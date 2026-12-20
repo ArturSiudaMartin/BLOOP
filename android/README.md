@@ -139,6 +139,7 @@ Tested remotely: the user installs a build, tries it, and shares the **debug log
 - **Folding Band and Sync (0.7.28):** the Band and Sync cards in Device settings open and close like the others (battery and last sync shown while closed); the sex reminder dot sits above the Male/Female pair.
 - **Accounts (0.7.29):** optional login with Google or email (Device settings → Account) that carries your profile, scores, sleep and activities to another phone. Raw heart-rate and motion readings, the Strava login and the wake alarm stay on the phone. Builds need your own Firebase `app/google-services.json` (not in this repo); without it the app builds and runs with no Account card. Database rules are in `firebase/firestore.rules`.
 - **Naps (0.7.30):** a nap is an activity (type Nap) on the Activity page, added by hand or detected (NapDetector: 20 min to 4 h of stillness starting 7:00-22:00, heart rate near resting and lower than before, reported after an hour up). It also shows on the Sleep page and lowers that night's sleep need; it never counts as a workout. The detection limits are not yet checked against real naps.
+- **Shorter naps (0.7.31):** naps are detected from 10 minutes instead of 20.
 
 ### What Phase 8 contains (v0.3.0)
 

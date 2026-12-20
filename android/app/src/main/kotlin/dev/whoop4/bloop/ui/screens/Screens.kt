@@ -380,7 +380,7 @@ fun SleepScreen(onOpenSession: (Long) -> Unit = {}) {
         InfoCard("How sleep need works", "About 7 h 18 min, plus 93 % of your sleep debt, plus 6 min per point of the previous day's strain. " +
             "Every minute napped that day takes about a minute off. Fitted to WHOOP's sleep need.")
         InfoCard("How naps work", "Add a nap on the activity page like any workout (choose Nap as the activity). BLOOP also finds them itself: at least " +
-            "20 minutes of stillness starting between 7:00 and 22:00, with your heart rate near its resting level and lower than before. It waits until " +
+            "10 minutes of stillness starting between 7:00 and 22:00, with your heart rate near its resting level and lower than before. It waits until " +
             "you've been up for an hour, so a nap appears at the first sync after that. Lying very still can look like a nap: delete it and it won't " +
             "come back. Naps lower the sleep you need that night and don't change last night's sleep performance.")
         InfoCard("How sleep consistency works", "Fitted to WHOOP's: how far your bedtime and wake time drift from the previous " +
