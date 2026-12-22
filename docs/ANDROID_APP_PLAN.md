@@ -1,6 +1,6 @@
 # Android Companion App: Audit & Architecture Plan
 
-Status: **Phase 1 approved.** Implementation progress is tracked in `android/README.md`.
+Status: **Phase 1 approved.** What was built is in `docs/ANDROID_HISTORY.md` and `android/CHANGELOG.md`.
 Written 2026-11-20.
 
 ---

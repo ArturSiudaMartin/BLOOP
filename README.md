@@ -120,10 +120,14 @@ python3 examples/03_live_hr.py
 ## Repo layout
 
 ```
-whoop4-ble/
+BLOOP/
 ├── README.md                       This file — start here
+├── CLAUDE.md                       Notes Claude reads at the start of every session
 ├── CONTRIBUTING.md                 How to extend the RE / probe new commands safely
+├── android/                        BLOOP, the Android app (see android/README.md)
+├── android-legacy/                 The first, minimal Android app
 ├── docs/
+│   ├── EDITING.md                  Changing the app yourself: which file holds what
 │   ├── ANDROID.md                  Android / Web Bluetooth setup
 │   ├── PROTOCOL.md                 Authoritative protocol reference
 │   ├── SAMPLE_SESSION.md           Real annotated packet captures, end-to-end

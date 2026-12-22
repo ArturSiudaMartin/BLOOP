@@ -19,8 +19,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * In-app updates from the GitHub releases of the fork. Bloop releases are pre-releases tagged `bloop-vX.Y.Z` with
- * the APK attached as `app-release.apk`, so the full release list is read (`/releases/latest` skips pre-releases).
+ * In-app updates from the GitHub releases of the BLOOP repo. Bloop releases are pre-releases tagged `bloop-vX.Y.Z` with
+ * an APK attached, so the full release list is read (`/releases/latest` skips pre-releases).
  * Installs go through PackageInstaller; Android checks the signature matches, so only builds signed with the same
  * key can replace the app. Nothing about the user is sent: it is an anonymous read of a public list.
  */
