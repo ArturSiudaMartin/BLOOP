@@ -74,25 +74,43 @@ internal fun HomePopups(onOpenSession: (Long) -> Unit) {
     val end = a.endUtcMs ?: a.startUtcMs
     val more = unseen.size - 1
     val nap = a.type == dev.whoop4.bloop.app.Activities.NAP
+    // Wait for the suggestion, so the buttons don't change under a finger. The list holds one item: the guess, or null.
+    val loaded by produceState<List<dev.whoop4.bloop.app.ActivityType?>>(emptyList(), a) {
+        value = emptyList(); value = listOf(runCatching { app.suggestions.suggest(a) }.getOrNull())
+    }
+    if (loaded.isEmpty()) return
+    val guess = loaded.first()
     Popup(
         title = if (nap) "Nap detected" else "Activity detected",
         text = "BLOOP recognised ${if (nap) "a nap" else "an activity"}: ${dayLabel(start.toLocalDate())}, ${clock(a.startUtcMs)}–${clock(end)} (${elapsed(end - a.startUtcMs)}). " +
             (if (nap) "It's on your activity page and counts in your sleep data. If it wasn't a nap, open it to change or delete it."
-                else "It's ready to view. Open it to choose what kind of activity it was.") +
+                else if (guess != null) "Going by your past activities, it looks like: ${guess.label}. Is that right?"
+                else "It's saved. Open it to choose what kind of activity it was.") +
             (if (more > 0) "\n\n$more more detected." else ""),
-        confirm = "View", onConfirm = { app.autoWorkouts.markSeen(listOf(a.id)); onOpenSession(a.id) },
+        confirm = if (guess != null) "Yes" else "View",
+        onConfirm = {
+            app.autoWorkouts.markSeen(listOf(a.id))
+            if (guess != null) app.setActivityType(a, guess) else onOpenSession(a.id)
+        },
+        other = if (guess != null) "View" else null, onOther = { app.autoWorkouts.markSeen(listOf(a.id)); onOpenSession(a.id) },
         dismiss = if (more > 0) "Later (all)" else "Later", onDismiss = { app.autoWorkouts.markSeen(unseen) },
     )
 }
 
 @Composable
-private fun Popup(title: String, text: String, confirm: String, onConfirm: () -> Unit, dismiss: String? = null, onDismiss: (() -> Unit)? = null) {
+private fun Popup(title: String, text: String, confirm: String, onConfirm: () -> Unit, dismiss: String? = null, onDismiss: (() -> Unit)? = null,
+                  other: String? = null, onOther: () -> Unit = {}) {
     AlertDialog(
         onDismissRequest = { /* only the buttons close it, so it can't be missed by a stray tap */ },
         title = { Text(title) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(text, style = MaterialTheme.typography.bodyMedium) } },
         confirmButton = { TextButton(onConfirm) { Text(confirm, color = BloopColors.Recovery) } },
-        dismissButton = if (dismiss != null && onDismiss != null) ({ TextButton(onDismiss) { Text(dismiss) } }) else null,
+        dismissButton = if (dismiss != null && onDismiss != null) ({
+            androidx.compose.foundation.layout.Row {
+                TextButton(onDismiss) { Text(dismiss) }
+                if (other != null) TextButton(onOther) { Text(other) }
+            }
+        }) else null,
         containerColor = BloopColors.Surface,
     )
 }

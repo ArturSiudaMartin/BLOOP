@@ -26,6 +26,7 @@ class BloopApplication : Application() {
     lateinit var strava: Strava; private set
     lateinit var updater: Updater; private set
     lateinit var autoWorkouts: AutoWorkouts; private set
+    lateinit var suggestions: ActivitySuggestions; private set
     lateinit var account: dev.whoop4.bloop.cloud.Account; private set
 
     override fun onCreate() {
@@ -47,6 +48,7 @@ class BloopApplication : Application() {
         strava = Strava(settings, log)
         updater = Updater(this, settings, log)
         autoWorkouts = AutoWorkouts(db, settings, analytics, log)
+        suggestions = ActivitySuggestions(db, analytics)
         account = dev.whoop4.bloop.cloud.Account(this)
         account.start()   // before any recompute, so days restored from the account are protected
 
@@ -151,6 +153,16 @@ class BloopApplication : Application() {
             val a = band.status.value.address ?: return@launch
             analytics.recompute(a, fromUtcMs)
             account.syncSoon()
+        }
+    }
+
+    /** Gives an activity a type and recomputes its day. */
+    fun setActivityType(a: dev.whoop4.bloop.data.ActivitySessionEntity, type: ActivityType) {
+        scope.launch {
+            // The row as it is now: detection may have extended its times while the question was on screen.
+            val now = db.activities().get(a.id) ?: return@launch
+            db.activities().update(now.copy(type = type.key))
+            recomputeFrom(now.startUtcMs)
         }
     }
 

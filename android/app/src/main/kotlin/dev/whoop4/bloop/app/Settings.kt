@@ -159,6 +159,15 @@ class Settings(c: Context) {
     var unseenAutoActivities: List<Long>
         get() = p.getString("unseenAuto", "")!!.split(",").mapNotNull { it.toLongOrNull() }
         set(v) = p.edit().putString("unseenAuto", v.distinct().joinToString(",")).apply()
+    /**
+     * Start and end BLOOP itself gave each detected workout, by activity id. While they still match, the user hasn't changed
+     * the times, so BLOOP may extend them when more of the workout is downloaded.
+     */
+    var autoActivityTimes: Map<Long, Pair<Long, Long>>
+        get() = p.getString("autoTimes", "")!!.split(",").mapNotNull { r ->
+            r.split("-").mapNotNull { it.toLongOrNull() }.takeIf { it.size == 3 }?.let { (id, s, e) -> id to (s to e) }
+        }.toMap()
+        set(v) = p.edit().putString("autoTimes", v.entries.sortedBy { it.key }.takeLast(100).joinToString(",") { "${it.key}-${it.value.first}-${it.value.second}" }).apply()
     /** Detected activities the user deleted (start..end), so they aren't detected again. */
     var rejectedAutoActivities: List<Pair<Long, Long>>
         get() = p.getString("rejectedAuto", "")!!.split(",").mapNotNull { r ->

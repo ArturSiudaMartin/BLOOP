@@ -47,6 +47,7 @@ import dev.whoop4.bloop.analytics.Metric
 import dev.whoop4.bloop.analytics.Strain
 import dev.whoop4.bloop.analytics.valueOrNull
 import dev.whoop4.bloop.app.Activities
+import dev.whoop4.bloop.app.ActivityType
 import dev.whoop4.bloop.app.BandService
 import dev.whoop4.bloop.app.BloopApplication
 import dev.whoop4.bloop.app.MetricKeys
@@ -227,6 +228,7 @@ private fun ActionTile(label: String, icon: androidx.compose.ui.graphics.vector.
 private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClick: () -> Unit) {
     val endMs = a.endUtcMs ?: return
     val isNap = a.type == Activities.NAP
+    val guess = rememberTypeGuess(app, a)
     val strain by produceState<Double?>(null, a) { value = if (isNap) null else runCatching { activityStrain(app, a) }.getOrNull() }
     val bandAddress = app.band.status.collectAsState().value.address
     val asleepMs by produceState<Long?>(null, a, bandAddress) {
@@ -279,10 +281,10 @@ private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClic
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconDisc(Activities.of(a.type), if (isNap) BloopColors.Sleep else BloopColors.Exertion, 40.dp)
+            IconDisc(guess ?: Activities.of(a.type), if (isNap) BloopColors.Sleep else BloopColors.Exertion, 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(a.title(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(if (guess != null && a.name == null) "${guess.label}?" else a.title(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text(clock(a.startUtcMs) + "–" + clock(endMs) + " · " + elapsed(endMs - a.startUtcMs),
                     color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
             }
@@ -311,6 +313,13 @@ private fun ActivityCard(app: BloopApplication, a: ActivitySessionEntity, onClic
         dismissButton = { TextButton({ confirming = false; scope.launch { offset.animateTo(0f) } }) { Text("Cancel") } },
         containerColor = BloopColors.Surface,
     )
+}
+
+/** BLOOP's suggestion for a detected activity without a type yet, or null. */
+@Composable
+internal fun rememberTypeGuess(app: BloopApplication, a: ActivitySessionEntity): ActivityType? {
+    val guess by produceState<ActivityType?>(null, a) { value = null; value = runCatching { app.suggestions.suggest(a) }.getOrNull() }
+    return guess
 }
 
 /** The same strain the activity screen shows: its heart rate on the day's resting / max heart rate. */

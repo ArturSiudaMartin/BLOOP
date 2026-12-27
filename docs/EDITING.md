@@ -46,6 +46,8 @@ One folder up, in `ui/`: tabs, top bar and page animations are in `BloopApp.kt`,
 | Shortest and longest nap | `Naps.kt` in `core/analytics` | `MIN_NAP_MS`, `MAX_NAP_MS` |
 | Hours a nap can start (7:00–21:59) | `app/AutoWorkouts.kt` | `NAP_HOURS` |
 | Shortest detected workout | `WorkoutDetector.kt` in `core/analytics` | `MIN_DURATION_MS` |
+| How long a pause can be before a detected workout ends | `WorkoutDetector.kt` in `core/analytics` | `PAUSE_MS`, `LONG_PAUSE_MS` |
+| How sure BLOOP must be to suggest a type | `ActivityTypeGuess.kt` in `core/analytics` | `MIN_EXAMPLES`, `MIN_SHARE` |
 | Recovery, strain and sleep formulas | `ScoreModel.kt` in `core/analytics` | `Params` |
 
 Times ending in `_MS` are milliseconds, and `10 * 60_000L` means 10 minutes.

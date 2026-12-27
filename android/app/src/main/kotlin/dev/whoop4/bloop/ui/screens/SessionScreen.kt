@@ -136,9 +136,14 @@ fun SessionScreen(id: Long, onClosed: () -> Unit, onUploadStrava: (Long) -> Unit
         if (a.type == Activities.GENERIC) CardBox(Modifier.fillMaxWidth().clickable { changingType = true }) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Detected automatically", style = MaterialTheme.typography.titleMedium)
-                Text("BLOOP saw your heart rate stay in zone 1 or above for this time. What was it?",
+                val guess = rememberTypeGuess(app, a)
+                Text("BLOOP saw your heart rate mostly in zone 1 or above for this time, short pauses included. " +
+                    (if (guess != null) "Going by your past activities, it looks like: ${guess.label}." else "What was it?"),
                     color = BloopColors.Muted, style = MaterialTheme.typography.bodyMedium)
-                PrimaryButton("Choose activity type") { changingType = true }
+                if (guess != null) {
+                    PrimaryButton("Yes, ${guess.label}") { app.setActivityType(a, guess) }
+                    SecondaryButton("Something else", Modifier.fillMaxWidth()) { changingType = true }
+                } else PrimaryButton("Choose activity type") { changingType = true }
             }
         }
         if (isNap) CardBox(Modifier.fillMaxWidth()) {
